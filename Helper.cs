@@ -80,10 +80,13 @@ static class Helper
         return 0;
     }
 
-    /// A tarefa só vale para o programa instalado, em pasta que exige administrador para mudar.
+    /// Em Arquivos de Programas, onde só um administrador troca os arquivos. Fora dali é a cópia portátil.
+    public static readonly bool Installed = Environment.ProcessPath!.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// A tarefa só vale para o programa instalado.
     public static bool StartTask()
     {
-        if (!Environment.ProcessPath!.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!Installed) return false;
         try { Tasks().GetTask(TaskName).Run(null); return true; }
         catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException) { return false; }
     }

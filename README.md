@@ -18,6 +18,10 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
 
+## Ao fechar o jogo
+
+O relatório da partida abre sozinho: FPS médio, 1% mais lento, travadas, temperaturas e memória livre, com um gráfico do começo ao fim e o que dá para melhorar. A ficha Partidas guarda as 30 últimas de cada jogo e compara os perfis. Conta só o tempo com o jogo na frente, e partidas com menos de um minuto ficam de fora.
+
 ## Com o controle
 
 O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os botões nas cores do controle e mudam conforme o que dá para fazer ali.
@@ -53,7 +57,8 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 - O controle das ventoinhas usa a interface da própria Dell. Em outras marcas, o resto do modo ultra funciona e as ventoinhas ficam por conta do notebook.
 - DLSS 5 é experimental. Fora das RTX 50, só age se o jogo tiver um mod de DLSS 5 instalado, e o FPS cai bastante.
 - O jogo é aberto direto pelo `.exe`. Jogos online com anti-cheat podem exigir o programa próprio.
-- Capas e fundos vêm da Steam, procurados pelo nome do jogo. O launcher não envia mais nada pela internet.
+- Capas e fundos vêm da Steam, procurados pelo nome do jogo. Ao abrir, o launcher pergunta ao GitHub se há versão nova. Ele não envia mais nada pela internet, e o histórico das partidas fica só no seu PC.
+- Quando há versão nova, um botão aparece no topo. O instalador baixado é comparado com o código de conferência que o GitHub publica antes de abrir, e o Windows pede permissão de administrador. A cópia portátil só abre a página do download.
 - Sua lista e seus perfis ficam em `%LOCALAPPDATA%\MT Launcher` e continuam lá se você desinstalar.
 
 ## Compilar

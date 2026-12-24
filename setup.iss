@@ -50,17 +50,24 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 Filename: "{app}\MTLauncher.exe"; Parameters: "--install-task"; Flags: runhidden
 ; Sem privilégio de administrador, para os jogos não herdarem
 Filename: "{app}\MTLauncher.exe"; Description: "{cm:LaunchProgram,MT Launcher}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; Atualização pedida pelo próprio launcher: ele abre de novo sozinho
+Filename: "{app}\MTLauncher.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: Reopen
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im MTLauncher.exe"; Flags: runhidden; RunOnceId: "controle"
 Filename: "schtasks.exe"; Parameters: "/delete /tn ""MT Launcher"" /f"; Flags: runhidden; RunOnceId: "tarefa"
 
 [Code]
+function Reopen: Boolean;
+begin
+  Result := ExpandConstant('{param:reabrir|0}') = '1';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  { AppMutex já garantiu o launcher fechado: só pode restar o processo do controle, que prende o arquivo }
+  { AppMutex já garantiu o launcher fechado, ou foi ele que pediu a atualização e está esperando. Resta também o processo do controle, que prende o arquivo }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im MTLauncher.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;

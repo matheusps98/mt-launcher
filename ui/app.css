@@ -65,6 +65,7 @@ p { max-width: 62ch; }
 #top { grid-area: 1 / 1; z-index: 2; display: flex; align-items: center; gap: 11px; padding-left: 20px; background: linear-gradient(180deg, #060a13e0, #060a1300); app-region: drag; font: 600 17px/1 var(--display); letter-spacing: .01em; }
 #top > img { width: 28px; height: 28px; }
 #count { color: var(--fog); font-weight: 400; font-size: 15px; margin-left: 8px; }
+#news { app-region: no-drag; margin-left: 12px; font: 600 15px/1.2 var(--body); }
 .win { display: flex; align-self: flex-start; margin-left: auto; app-region: no-drag; }
 .win button { width: 46px; height: 34px; display: grid; place-items: center; }
 .win svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.1; }

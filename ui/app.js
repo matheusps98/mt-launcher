@@ -15,6 +15,7 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'drives') return S && !S.job.kind && refresh();
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); select(r.id); toast(`Finalizando ${r.name}`, true); } return; }
   if (data.ev === 'pad') { if (S) { S.pad.on = data.on; draw(); } return; }
+  if (data.ev === 'update') { getting = data.pct; return drawNews(); }
   if (data.ev === 'big') { if (S) { S.big = data.on; draw(); } return; }
   if (data.ev === 'error') return toast(data.text);
   const w = waiting.get(data.id);
@@ -31,6 +32,14 @@ const label = (p, key) => S.settings.find(s => s.key === key).options.find(o => 
 const newDriver = g => g.lastDriver && g.lastDriver !== S.gpu.driver;
 const playing = () => S.job.kind === 'play' && !S.job.live; // preparando: a tela é só do jogo que vai abrir
 const running = () => S.job.live && S.games.find(g => g.id === S.job.game); // aberto: dá para passear pelos outros
+
+let newer, getting; // versão nova no GitHub, e quanto dela já baixou
+function drawNews() {
+  const b = $('#news'), busy = getting != null;
+  b.hidden = !newer || S.job.kind === 'play';
+  b.disabled = busy;
+  if (newer) b.textContent = busy ? getting < .99 ? `Baixando ${Math.floor(getting * 100)}%` : 'Instalando' : `${newer.auto ? 'Atualizar para' : 'Baixar'} ${newer.version}`;
+}
 
 let toastTimer;
 function toast(text, good) {
@@ -107,7 +116,7 @@ function hints() {
   if (sheet) return [[[0], 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
   if (!g) return [[[0], 'Escolher pasta']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
-  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.sheet ? 'Abrir' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
+  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.sheet ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
   return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], [[8], S.big ? 'Sair do Big Picture' : 'Big Picture'], ...(r ? [[[16], `Segure para finalizar ${r.name}`]] : [])];
 }
 function drawHints() {
@@ -131,6 +140,7 @@ function draw() {
   document.body.classList.toggle('playing', mine);
   document.body.classList.toggle('big', S.big);
   drawArt(g, mine);
+  drawNews();
   $('#page').innerHTML = !g ? empty() : (logo(g) ? `<h1><img src="${logo(g)}" alt="${esc(g.name)}" decoding="sync"></h1>` : `<h1>${esc(g.name)}</h1>`) + (mine ? preparing(g) : front(g));
   if (!mine) {
     drawGames(g);
@@ -376,6 +386,15 @@ const actions = {
   },
   deleteProfile: async () => { const p = profileOf(game()); if (await ask(`Apagar o perfil ${p.name}? Os jogos dele passam para ${S.profiles.find(x => x !== p).name}.`, 'Apagar perfil')) act('deleteProfile', { profile: p.id }); },
   rumble: () => call('rumble'),
+  upgrade: async () => {
+    if (!newer.auto) return call('open', { what: 'release' }); // cópia portátil: baixa pelo navegador
+    if (!await ask(`Instalar a versão ${newer.version}? O Windows pede permissão de administrador, e o launcher fecha e abre de novo sozinho.`, 'Instalar')) return;
+    getting = 0;
+    draw();
+    try { await call('upgrade'); } catch (e) { toast(e.message); }
+    getting = null;
+    draw();
+  },
 };
 let session, swapping; // a partida em andamento termina antes de outra começar, e nesse caso o relatório não aparece no meio
 async function endGame() {
@@ -533,4 +552,4 @@ function poll(now) {
   }
 }
 
-(async () => { S = await call('state'); still = game()?.id; draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); })();
+(async () => { S = await call('state'); still = game()?.id; draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); newer = await call('newer'); drawNews(); })();

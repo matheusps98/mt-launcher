@@ -6,6 +6,10 @@ using Microsoft.Web.WebView2.WinForms;
 
 static class Program
 {
+    static Mutex? single; // enquanto existir, o instalador e um segundo launcher sabem que este está aberto
+    public static bool Lock() { single = new(true, "MT Launcher", out var first); return first; }
+    public static void Unlock() => single?.Dispose();
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -16,8 +20,7 @@ static class Program
         if (args.Contains("--helper")) return Helper.Run();
         if (args.Contains("--install-task")) return Helper.InstallTask();
         if (args.Contains("--pad")) return Pad.Agent(args);
-        using var single = new Mutex(true, "MT Launcher", out var first);
-        if (!first) { global::Main.Tell(Shortcut.Show); return 0; } // já aberto: traz a janela para a frente
+        if (!Lock()) { global::Main.Tell(Shortcut.Show); return 0; } // já aberto: traz a janela para a frente
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.Dark); // barra de título escura
         Application.Run(new Main(args.Contains("--big")));
@@ -32,6 +35,7 @@ class Main : Form
 
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(6, 10, 19) };
     readonly Library lib = new();
+    readonly Updater update = new();
     CancellationTokenSource? job; // uma tarefa por vez: copiar e jogar disputariam o mesmo HD
     string jobKind = "", jobGame = "";
     bool jobLive; // o jogo já abriu
@@ -290,6 +294,16 @@ class Main : Form
                     await Task.Delay(6000);
                 }
                 return null;
+            case "newer": return await update.Find() is { } version ? new { version, auto = Helper.Installed } : null;
+            case "upgrade":
+                Idle();
+                using (var cts = job = new())
+                {
+                    jobKind = "update";
+                    try { await update.Install(pct => { if (pct < 1 && Environment.TickCount64 - lastProgress < 150) return; lastProgress = Environment.TickCount64; Post(new { ev = "update", pct }); }, cts.Token); }
+                    finally { job = null; jobKind = ""; }
+                }
+                return null;
             case "window":
                 if (Str("what") == "quit") Close();
                 else if (Str("what") == "big" || big && Str("what") == "max") Big(!big);
@@ -300,6 +314,7 @@ class Main : Form
                 {
                     "nvidia" => NvidiaApp,
                     "update" => "ms-settings:windowsupdate-optionalupdates",
+                    "release" => Updater.Page,
                     "gamebar" => "ms-settings:gaming-gamebar",
                     "xbox" => "ms-windows-store://pdp/?ProductId=9NBLGGH30XJ3", // Acessórios do Xbox
                     var x => throw new InvalidOperationException("Atalho desconhecido: " + x),

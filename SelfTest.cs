@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -166,6 +166,18 @@ static class SelfTest
         Is(again.Count == 30 && again[0].Seconds == 134 && again[0].Line.SequenceEqual(m.Line), "guarda as 30 últimas partidas");
         File.WriteAllText(file, "{quebrado");
         Is(new History(file).Of("a").Count == 0 && File.Exists(file + ".ruim"), "histórico estragado não impede de abrir");
+    }
+
+    static void Upgrade()
+    {
+        const string good = "https://github.com/matheusps98/mt-launcher/releases/download/v1.3.1/MT-Launcher-Setup.exe";
+        static string Json(string tag, string url, string digest) => $$"""{"tag_name":"{{tag}}","assets":[{"name":"leia.txt","digest":null,"browser_download_url":""},{"name":"MT-Launcher-Setup.exe","digest":{{digest}},"browser_download_url":"{{url}}"}]}""";
+        var now = new Version(1, 3, 0, 0);
+        Is(Updater.Pick(Json("v1.3.1", good, "\"sha256:ab\""), now) is { Version: "1.3.1", Sha256: "ab" }, "acha a versão nova");
+        Is(new[] { "v1.3.0", "v1.2.9", "teste" }.All(t => Updater.Pick(Json(t, good, "\"sha256:ab\""), now) is null), "ignora versão igual ou antiga");
+        Is(Updater.Pick(Json("v1.3.1", good.Replace("matheusps98", "outro"), "\"sha256:ab\""), now) is null && Updater.Pick(Json("v1.3.1", good, "null"), now) is null, "recusa instalador de outro lugar ou sem conferência");
+        using var abc = new MemoryStream("abc"u8.ToArray());
+        Is(Updater.Matches(abc, "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD") && !Updater.Matches(abc, "00"), "confere o arquivo baixado");
     }
 
     static void Machine()
