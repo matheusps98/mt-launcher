@@ -115,11 +115,11 @@ static class SelfTest
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(Path.GetDirectoryName(shop)!);
         foreach (var to in new[] { shop, start, play }) File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), to);
-        File.WriteAllText(Path.Combine(root, "1.cmd"), $"@start \"\" /b \"{shop}\" /c .\\2.cmd\r\n");
+        File.WriteAllText(Path.Combine(root, "1.cmd"), $"@start \"\" /b \"{shop}\" /c 2.cmd\r\n");
         File.WriteAllText(Path.Combine(root, "2.cmd"), $"@ping -n 3 127.0.0.1 >nul\r\n@start \"\" /b \"{play}\" /c ping -n 3 127.0.0.1 >nul\r\n");
 
         var tree = new GameTree(root, start);
-        using (var p = Process.Start(new ProcessStartInfo(start, @"/c .\1.cmd") { WorkingDirectory = root, CreateNoWindow = true, UseShellExecute = false })!) tree.Started(p.Id);
+        using (var p = Process.Start(new ProcessStartInfo(start, "/c 1.cmd") { WorkingDirectory = root, CreateNoWindow = true, UseShellExecute = false })!) tree.Started(p.Id);
         bool waited = false, found = false, over = false;
         for (int i = 0; i < 150 && !over; i++)
         {

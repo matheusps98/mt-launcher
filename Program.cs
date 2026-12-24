@@ -9,6 +9,9 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Alguns programas ligam este ajuste para si e o passam a quem abrem. Herdado pelo jogo, ele impede
+        // o programa da loja de achar o executável na própria pasta ("spawn Cities2.exe ENOENT").
+        Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", null);
         if (args.Contains("--selftest")) return SelfTest.Run();
         if (args.Contains("--helper")) return Helper.Run();
         if (args.Contains("--install-task")) return Helper.InstallTask();
