@@ -1,0 +1,126 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+/// O que o controle pede ao launcher com qualquer programa na frente. Hold leva o quanto já segurou, de 0 a 100.
+enum Shortcut { None, Show, Home, Hold, Menu, Stats, VolumeUp, VolumeDown, Mute }
+
+/// Transforma o estado dos botões em atalhos: Xbox segurado, ou Xbox junto com outro botão.
+class GuideWatch
+{
+    const int Guide = 0x400;
+    static readonly (int Button, Shortcut Does)[] Combos = [(0x10, Shortcut.Menu), (0x8000, Shortcut.Stats), (0x4000, Shortcut.Mute), (1, Shortcut.VolumeUp), (2, Shortcut.VolumeDown)];
+    long since, repeat;
+    int before, shown;
+    bool used; // depois de um atalho, o mesmo aperto não conta como segurar
+
+    public (Shortcut Does, int Value) Step(int buttons, long now, int holdMs)
+    {
+        var fresh = buttons & ~before;
+        before = buttons;
+        if ((buttons & Guide) == 0)
+        {
+            since = 0;
+            return Ring(0);
+        }
+        if (since == 0) (since, used) = (now, (buttons & ~Guide) != 0); // só vale se o Xbox veio primeiro
+        foreach (var (button, does) in Combos)
+        {
+            var held = (buttons & button) != 0 && does is Shortcut.VolumeUp or Shortcut.VolumeDown && now >= repeat;
+            if ((fresh & button) == 0 && !held) continue;
+            (used, repeat, shown) = (true, now + 180, 0);
+            return (does, 0);
+        }
+        if (used || holdMs == 0) return default;
+        var pct = (int)((now - since) * 100 / holdMs);
+        if (pct < 100) return pct < 15 ? default : Ring(pct); // um toque rápido não mostra nada
+        (used, shown) = (true, 0);
+        return (Shortcut.Home, 0);
+    }
+
+    (Shortcut, int) Ring(int pct) => pct == shown ? default : (Shortcut.Hold, shown = pct);
+}
+
+static class Pad
+{
+    [StructLayout(LayoutKind.Sequential)] struct State { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; public uint Reserved; }
+    [StructLayout(LayoutKind.Sequential)] struct Motors { public ushort Left, Right; }
+    // A função documentada esconde o botão Xbox; esta é a mesma que os navegadores usam.
+    [DllImport("xinput1_4.dll", EntryPoint = "#100"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int GetState(int index, out State state);
+    [DllImport("xinput1_4.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int XInputSetState(int index, ref Motors motors);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+
+    public static volatile int HoldMs = 5000;
+
+    /// Fica lendo os controles até stop ser sinalizado. Sem controle ligado, só procura a cada 2 s.
+    public static void Listen(WaitHandle stop, Action<Shortcut, int> act)
+    {
+        var watch = new GuideWatch?[4];
+        long scan = 0;
+        do
+        {
+            var now = Environment.TickCount64;
+            var look = now >= scan;
+            if (look) scan = now + 2000; // perguntar por um controle ausente é lento
+            for (int i = 0; i < 4; i++)
+            {
+                if (watch[i] == null && !look) continue;
+                if (GetState(i, out var s) != 0) { if (watch[i] != null) act(Shortcut.Hold, 0); watch[i] = null; continue; }
+                var (does, value) = (watch[i] ??= new()).Step(s.Buttons, now, HoldMs);
+                if (does == Shortcut.None) continue;
+                if (does == Shortcut.Home) Buzz(i); // avisa que já pode soltar: perto de 6 s o controle se desliga
+                act(does, value);
+            }
+        } while (!stop.WaitOne(watch.Any(w => w != null) ? 30 : 500));
+    }
+
+    static void Buzz(int index)
+    {
+        var on = new Motors { Left = 30000, Right = 45000 };
+        var off = new Motors();
+        XInputSetState(index, ref on);
+        Thread.Sleep(280);
+        XInputSetState(index, ref off);
+    }
+
+    public static void Volume(Shortcut does)
+    {
+        var key = (byte)(does == Shortcut.VolumeUp ? 0xAF : does == Shortcut.VolumeDown ? 0xAE : 0xAD);
+        keybd_event(key, 0, 0, 0);
+        keybd_event(key, 0, 2, 0);
+    }
+
+    // ---- MTLauncher.exe --pad: abre o launcher pelo controle quando ele está fechado ----
+
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "MT Launcher", StopEvent = "MT Launcher pad stop";
+
+    public static bool AgentOn { get { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(Name) != null; } }
+
+    /// Liga ou desliga junto com o Windows e já aplica agora.
+    public static void SetAgent(bool on)
+    {
+        using var k = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (EventWaitHandle.TryOpenExisting(StopEvent, out var old)) using (old) old.Set();
+        if (on) { k.SetValue(Name, $"\"{Environment.ProcessPath}\" --pad {HoldMs}"); StartAgent(); }
+        else k.DeleteValue(Name, false);
+    }
+
+    public static void StartAgent() => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--pad {HoldMs}") { UseShellExecute = false })?.Dispose();
+
+    public static int Agent(string[] args)
+    {
+        if (int.TryParse(args.Last(), out var ms)) HoldMs = ms;
+        using var one = new Mutex(false, "MT Launcher pad");
+        try { if (!one.WaitOne(3000)) return 0; } catch (AbandonedMutexException) { } // o anterior pode estar saindo
+        using var stop = new EventWaitHandle(false, EventResetMode.AutoReset, StopEvent);
+        Listen(stop, (does, _) =>
+        {
+            if (does != Shortcut.Home || Mutex.TryOpenExisting(Name, out var open) && Close(open)) return; // aberto, o launcher cuida disso
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--big") { UseShellExecute = false })?.Dispose();
+        });
+        one.ReleaseMutex();
+        return 0;
+    }
+
+    static bool Close(Mutex m) { m.Dispose(); return true; }
+}

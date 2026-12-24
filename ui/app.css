@@ -158,7 +158,7 @@ dialog::backdrop { background: #03060cc9; backdrop-filter: blur(5px); }
 #ask .row { margin-top: 24px; }
 .head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 8px; }
 .set { padding-top: 22px; }
-.set .name { font: 600 18px/1.4 var(--display); }
+:is(.set, .part) .name { font: 600 18px/1.4 var(--display); }
 .set .dim { margin-bottom: 10px; }
 .locked { margin-top: 8px; color: var(--warn); }
 .part { padding-top: 18px; }

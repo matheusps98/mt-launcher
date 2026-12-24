@@ -13,6 +13,8 @@ const call = (m, a = {}) => new Promise((ok, no) => {
 chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'step') return onStep(data);
   if (data.ev === 'drives') return S && !S.job.kind && refresh();
+  if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); select(r.id); toast(`Finalizando ${r.name}`, true); } return; }
+  if (data.ev === 'error') return toast(data.text);
   const w = waiting.get(data.id);
   waiting.delete(data.id);
   data.error ? w.no(Error(data.error)) : w.ok(data.data);
@@ -228,6 +230,10 @@ const SHEETS = {
     const p = pad();
     return ['Controle', part(`<p>${p ? `${esc(p.id)}. Aperte os botões para testar.` : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'}</p>`,
       p ? `<div class="pad">${p.buttons.map((_, i) => `<span data-b="${i}">${BUTTONS[i] ?? i}</span>`).join('')}<span data-s="0">Esq.</span><span data-s="2">Dir.</span></div>${btn('rumble', 'Testar vibração')}` : '')
+      + part(`<div class="name">Segurar o botão Xbox</div><p class="dim">Fecha o jogo aberto e traz o launcher, de dentro de qualquer programa. O controle vibra na hora de soltar: perto de 6 segundos ele se desliga sozinho.</p>`,
+        seg('segurar', [{ v: '3000', label: '3 segundos' }, { v: '5000', label: '5 segundos' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
+      + part('<div class="name">Com o launcher fechado</div><p class="dim">Um processo leve inicia com o Windows e abre o launcher quando você segura o botão Xbox.</p>',
+        seg('fechado', [{ v: 'on', label: 'Abrir pelo controle' }, { v: 'off', label: 'Não abrir' }], S.pad.always ? 'on' : 'off'))
       + part(`<p>${S.xbox ? `O driver oficial da Microsoft está instalado, versão ${esc(S.xbox)}.` : 'O driver oficial da Microsoft não está instalado. Conecte o controle por cabo e procure nas atualizações opcionais do Windows.'}</p>`,
         `<div class="row">${btn('update', 'Procurar no Windows Update')}${btn('xbox', 'Abrir Acessórios do Xbox', 'btn quiet')}</div>`)];
   },
@@ -329,6 +335,8 @@ function pass(step) {
   if (document.activeElement.closest('#track')) $(`[data-game="${next.id}"]`).focus({ preventScroll: true });
 }
 function choose(name, v) {
+  if (name === 'segurar') return act('padHold', { ms: +v });
+  if (name === 'fechado') return act('padAlways', { on: v === 'on' });
   if (name === 'perfil') { live[game().id] = {}; return act('useProfile', { game: game().id, profile: v }); }
   const p = profileOf(game());
   p.values[name] = v;

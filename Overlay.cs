@@ -42,15 +42,66 @@ static class Stats
     }
 }
 
+/// Janela desenhada por cima do jogo, com transparência por ponto. Não recebe cliques nem tira o foco.
+class Layer : Form
+{
+    public static readonly Color Ice = Color.FromArgb(234, 241, 255), Fog = Color.FromArgb(157, 176, 208), Cold = Color.FromArgb(77, 184, 255), Warm = Color.FromArgb(255, 138, 42);
+
+    protected Layer()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+    }
+
+    protected override bool ShowWithoutActivation => true;
+    // em camadas, atravessada pelo mouse, fora do Alt+Tab, sem foco e sempre na frente
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8; return p; } }
+
+    /// Fundo escuro com a mesma inclinação das lâminas do launcher.
+    protected static void Panel(Graphics g, Size size, float slant, float k)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        PointF[] shape = [new(slant, 0), new(size.Width - 1, 0), new(size.Width - 1 - slant, size.Height - 1), new(0, size.Height - 1)];
+        using var back = new SolidBrush(Color.FromArgb(205, 6, 10, 19));
+        using var edge = new Pen(Color.FromArgb(90, 77, 184, 255), Math.Max(1, k));
+        g.FillPolygon(back, shape);
+        g.DrawPolygon(edge, shape);
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct Blend { public byte Operation, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, in Point at, in Size size, IntPtr source, in Point from, int key, in Blend blend, int flags);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr item);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr item);
+
+    protected void Place(Bitmap picture, Point at, bool hidden)
+    {
+        IntPtr screen = GetDC(0), memory = CreateCompatibleDC(screen), bits = picture.GetHbitmap(Color.FromArgb(0)), old = SelectObject(memory, bits);
+        UpdateLayeredWindow(Handle, screen, at, picture.Size, memory, default, 0, new Blend { Alpha = (byte)(hidden ? 0 : 255), Format = 1 }, 2);
+        SelectObject(memory, old);
+        DeleteObject(bits);
+        DeleteDC(memory);
+        ReleaseDC(0, screen);
+        SetWindowPos(Handle, -1, 0, 0, 0, 0, 1 | 2 | 0x10); // alguns jogos também se põem na frente
+    }
+}
+
 /// Estatísticas por cima do jogo: não recebe cliques, não tira o foco e se redesenha uma vez por segundo.
-class Overlay : Form
+class Overlay : Layer
 {
     record Part(string Text, string Room, Color Color); // Room = texto mais largo que cabe ali, para nada pular de lugar
     record Cell(string Label, params Part[] Parts);
 
-    static readonly Color Ice = Color.FromArgb(234, 241, 255), Fog = Color.FromArgb(157, 176, 208), Cold = Color.FromArgb(77, 184, 255), Warn = Color.FromArgb(255, 196, 77), Hot = Color.FromArgb(255, 106, 70);
+    static readonly Color Warn = Color.FromArgb(255, 196, 77), Hot = Color.FromArgb(255, 106, 70);
     static readonly CultureInfo Br = new("pt-BR");
     const int Toggle = 1;
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
 
     readonly string style, corner;
     readonly Func<Sample?> helper;
@@ -62,23 +113,18 @@ class Overlay : Form
     public Overlay(string style, string corner, Func<Sample?> helper, Func<IntPtr> game)
     {
         (this.style, this.corner, this.helper, this.game) = (style, corner, helper, game);
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
         Text = "MT Launcher estatísticas";
         Stats.Read(); // a primeira leitura só marca o ponto de partida do uso do processador
         tick.Tick += (_, _) => Draw();
         Shown += (_, _) => { RegisterHotKey(Handle, Toggle, 2 | 4 | 0x4000, (uint)Keys.O); Draw(); tick.Start(); }; // Ctrl + Shift + O
     }
 
-    protected override bool ShowWithoutActivation => true;
-    // em camadas, atravessada pelo mouse, fora do Alt+Tab, sem foco e sempre na frente
-    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8; return p; } }
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == 0x312 && m.WParam == Toggle) { hidden = !hidden; Draw(); }
+        if (m.Msg == 0x312 && m.WParam == Toggle) Flip();
         base.WndProc(ref m);
     }
+    public void Flip() { hidden = !hidden; Draw(); }
     protected override void Dispose(bool disposing) { if (disposing) tick.Dispose(); base.Dispose(disposing); }
 
     static Color Heat(int t, int warm, int hot) => t >= hot ? Hot : t >= warm ? Warn : Ice;
@@ -112,7 +158,7 @@ class Overlay : Form
         var at = new Point(
             corner[1] == 'e' ? screen.Bounds.Left + gap : corner[1] == 'c' ? screen.Bounds.Left + (screen.Bounds.Width - picture.Width) / 2 : screen.Bounds.Right - picture.Width - gap,
             corner[0] == 't' ? screen.Bounds.Top + gap : screen.Bounds.Bottom - picture.Height - gap);
-        Place(picture, at);
+        Place(picture, at, hidden || ActiveForm is { } front && front.Handle != game()); // com o launcher na frente, sai do caminho
     }
 
     Bitmap Render(List<Cell> cells, float k)
@@ -135,11 +181,7 @@ class Overlay : Form
         var height = block ? pad * 1.4f + row * cells.Count + 30 * k : line;
         var b = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(height));
         using var g = Graphics.FromImage(b);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        PointF[] shape = [new(slant * 2, 0), new(b.Width - 1, 0), new(b.Width - 1 - slant * 2, b.Height - 1), new(0, b.Height - 1)];
-        using (var back = new SolidBrush(Color.FromArgb(205, 6, 10, 19))) g.FillPolygon(back, shape);
-        using (var edge = new Pen(Color.FromArgb(90, 77, 184, 255), Math.Max(1, k))) g.DrawPolygon(edge, shape);
+        Panel(g, b.Size, slant * 2, k);
 
         void Say(string t, Font x, Color c, float left, float middle)
         {
@@ -181,28 +223,38 @@ class Overlay : Form
         }
         return b;
     }
+}
 
-    // ---- janela com transparência por ponto ----
-
-    [StructLayout(LayoutKind.Sequential)] struct Blend { public byte Operation, Flags, Alpha, Format; }
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, in Point at, in Size size, IntPtr source, in Point from, int key, in Blend blend, int flags);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
-    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr item);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr item);
-
-    void Place(Bitmap picture, Point at)
+/// Aviso enquanto o botão Xbox está sendo segurado: soltar antes do fim desiste.
+class HoldRing : Layer
+{
+    public void Update(int pct, string text, IntPtr over)
     {
-        IntPtr screen = GetDC(0), memory = CreateCompatibleDC(screen), bits = picture.GetHbitmap(Color.FromArgb(0)), old = SelectObject(memory, bits);
-        UpdateLayeredWindow(Handle, screen, at, picture.Size, memory, default, 0, new Blend { Alpha = (byte)(hidden ? 0 : 255), Format = 1 }, 2);
-        SelectObject(memory, old);
-        DeleteObject(bits);
-        DeleteDC(memory);
-        ReleaseDC(0, screen);
-        SetWindowPos(Handle, -1, 0, 0, 0, 0, 1 | 2 | 0x10); // alguns jogos também se põem na frente
+        if (pct == 0) { Hide(); return; }
+        if (!Visible) Show();
+        var screen = Screen.FromHandle(over != 0 ? over : Handle).Bounds;
+        var k = screen.Height / 1080f;
+        using var font = new Font("Bahnschrift SemiBold", 21 * k, GraphicsUnit.Pixel);
+        using var probe = Graphics.FromHwnd(0);
+        var size = new Size((int)(probe.MeasureString(text, font).Width + 132 * k), (int)(76 * k));
+        using var b = new Bitmap(size.Width, size.Height);
+        using (var g = Graphics.FromImage(b))
+        {
+            Panel(g, size, 12 * k, k);
+            var ball = new RectangleF(30 * k, 14 * k, 48 * k, 48 * k);
+            using var track = new Pen(Color.FromArgb(60, 234, 241, 255), 5 * k);
+            using var done = new Pen(Warm, 5 * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawEllipse(track, ball);
+            g.DrawArc(done, ball, -90, pct * 3.6f);
+            // o botão Xbox: X branco sobre o disco
+            var c = new PointF(ball.X + ball.Width / 2, ball.Y + ball.Height / 2);
+            using var white = new Pen(Color.White, 5.5f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            var r = 8.5f * k;
+            g.DrawLine(white, c.X - r, c.Y - r, c.X + r, c.Y + r);
+            g.DrawLine(white, c.X + r, c.Y - r, c.X - r, c.Y + r);
+            using var ice = new SolidBrush(Ice);
+            g.DrawString(text, font, ice, ball.Right + 16 * k, (size.Height - font.GetHeight(g)) / 2);
+        }
+        Place(b, new(screen.Left + (screen.Width - size.Width) / 2, screen.Bottom - size.Height - (int)(90 * k)), false);
     }
 }

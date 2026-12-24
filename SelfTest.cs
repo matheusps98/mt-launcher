@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -64,6 +64,30 @@ static class SelfTest
         var found = Library.Scan(lib, []).OrderBy(g => g.Name).ToList();
         Is(found.Count == 2 && found[1].Exe == @"bin\Um.exe", "acha um jogo por subpasta e ignora instaladores");
         Is(Library.Scan(Path.Combine(lib, "Dois"), []).Single().Name == "Dois", "aceita a pasta do próprio jogo");
+    }
+
+    static void Controller()
+    {
+        const int guide = 0x400, y = 0x8000, up = 1;
+        // aperta os botões dados por um tempo, lendo a cada 30 ms como no programa
+        static List<(Shortcut Does, int Value)> Play(params (int Buttons, int Ms)[] keys)
+        {
+            var watch = new GuideWatch();
+            var done = new List<(Shortcut, int)>();
+            long now = 1000;
+            foreach (var (buttons, ms) in keys)
+                for (var end = now + ms; now < end; now += 30)
+                    if (watch.Step(buttons, now, 5000) is var r && r.Does != Shortcut.None) done.Add(r);
+            return done;
+        }
+        var full = Play((guide, 5200), (0, 60));
+        Is(full.Count(x => x.Does == Shortcut.Home) == 1 && full.Count(x => x.Does == Shortcut.Hold) > 50, "segurar o botão Xbox por 5 s dispara uma vez");
+        var early = Play((guide, 4800), (0, 60));
+        Is(early.All(x => x.Does == Shortcut.Hold) && early[^1].Value == 0, "soltar antes do fim desiste e some com o aviso");
+        Is(Play((guide, 300), (0, 60)).Count == 0, "toque rápido no botão Xbox não faz nada");
+        Is(Play((guide, 200), (guide | y, 5500), (0, 60)) is [(Shortcut.Stats, 0)], "Xbox + Y dispara uma vez e não conta como segurar");
+        Is(Play((y, 500), (y | guide, 5500)).Count == 0, "botão do jogo apertado antes não vira atalho");
+        Is(Play((guide, 100), (guide | up, 700)).Count(x => x.Does == Shortcut.VolumeUp) is >= 3 and <= 5, "volume repete enquanto segura");
     }
 
     static void Machine()

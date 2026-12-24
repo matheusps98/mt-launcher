@@ -31,6 +31,7 @@ class Config
     public List<Game> Games { get; set; } = [];
     public List<Profile> Profiles { get; set; } = Settings.Defaults();
     public string SsdRoot { get; set; } = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "LauncherSSD");
+    public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
 }
 
@@ -395,6 +396,7 @@ class Library
 
     string runningExe = "";
     public IntPtr GameWindow { get; private set; }
+    public Overlay? Stats { get; private set; }
 
     /// Pede para o jogo fechar, como no X da janela. Se ele não atender em 6 s, encerra à força.
     public async Task EndGame()
@@ -463,9 +465,10 @@ class Library
                     try { x.PriorityClass = ProcessPriorityClass.High; }
                     catch (Exception e) when (e is Win32Exception or InvalidOperationException) { note = " (o Windows não deixou subir a prioridade)"; }
         report("start", "live", "Jogo aberto" + note);
-        using var overlay = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow) : null;
+        using var overlay = Stats = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow) : null;
         overlay?.Show();
         while (Running()) await Task.Delay(1000);
+        Stats = null;
         report("start", "ok", "Jogo fechado");
     }
 }

@@ -12,8 +12,9 @@ static class Program
         if (args.Contains("--selftest")) return SelfTest.Run();
         if (args.Contains("--helper")) return Helper.Run();
         if (args.Contains("--install-task")) return Helper.InstallTask();
+        if (args.Contains("--pad")) return Pad.Agent(args);
         using var single = new Mutex(true, "MT Launcher", out var first);
-        if (!first) return 0;
+        if (!first) { global::Main.Tell(Shortcut.Show); return 0; } // já aberto: traz a janela para a frente
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.Dark); // barra de título escura
         Application.Run(new Main());
@@ -52,8 +53,62 @@ class Main : Form
                 Close();
             }
         };
+        Pad.HoldMs = lib.C.PadHold;
+        var window = Handle; // a leitura do controle roda fora da janela e só manda mensagens para ela
+        new Thread(() => Pad.Listen(closing, (does, value) => PostMessage(window, PadMessage, (int)does, value))) { IsBackground = true }.Start();
+        if (Pad.AgentOn) Pad.StartAgent(); // uma atualização pode ter encerrado o que fica em segundo plano
         FormClosing += (_, _) => { if (jobKind != "play") job?.Cancel(); };
-        FormClosed += (_, _) => { if (jobKind == "play") lib.EndSession(); }; // fechar no meio do jogo também devolve tudo
+        FormClosed += (_, _) => { closing.Set(); if (jobKind == "play") lib.EndSession(); }; // fechar no meio do jogo também devolve tudo
+    }
+
+    const int PadMessage = 0x8001;
+    readonly ManualResetEvent closing = new(false);
+    readonly HoldRing ring = new();
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr what, IntPtr value);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(int from, int to, bool on);
+    [DllImport("kernel32.dll")] static extern int GetCurrentThreadId();
+
+    /// Fala com o launcher que já está aberto.
+    public static void Tell(Shortcut does)
+    {
+        using var me = Process.GetCurrentProcess();
+        foreach (var p in Process.GetProcessesByName(me.ProcessName))
+            using (p) if (p.Id != me.Id && p.MainWindowHandle != 0) PostMessage(p.MainWindowHandle, PadMessage, (int)does, 0);
+    }
+
+    async void OnShortcut(Shortcut does, int value)
+    {
+        var name = jobLive ? lib.Find(jobGame).Name : "";
+        ring.Update(does == Shortcut.Hold ? value : 0, name == "" ? "Segure para abrir o MT Launcher" : $"Segure para finalizar {name}", lib.GameWindow);
+        switch (does)
+        {
+            case Shortcut.Show: Front(); break;
+            case Shortcut.Menu: if (jobLive && ActiveForm == this) BackToGame(); else Front(); break;
+            case Shortcut.Stats: lib.Stats?.Flip(); break;
+            case Shortcut.VolumeUp or Shortcut.VolumeDown or Shortcut.Mute: Pad.Volume(does); break;
+            case Shortcut.Home:
+                Front();
+                if (name == "") break;
+                Post(new { ev = "ending" });
+                try { await lib.EndGame(); }
+                catch (InvalidOperationException e) { Post(new { ev = "error", text = e.Message }); }
+                break;
+        }
+    }
+
+    void Front()
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = before;
+        if (web.CoreWebView2 is { } core) core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+        // O Windows só deixa quem está na frente passar a vez, então pega a vez emprestada.
+        int mine = GetCurrentThreadId(), theirs = GetWindowThreadProcessId(GetForegroundWindow(), 0);
+        var lent = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
+        SetForegroundWindow(Handle);
+        BringToFront();
+        if (lent) AttachThreadInput(mine, theirs, false);
+        web.Focus();
     }
 
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
@@ -71,6 +126,7 @@ class Main : Form
             Marshal.WriteInt32(m.LParam, 4, top + hidden);
             return;
         }
+        if (m.Msg == PadMessage) { OnShortcut((Shortcut)(int)m.WParam, (int)m.LParam); return; }
         // O Windows avisa quando um disco entra ou sai: conectar o HD libera os jogos sem reabrir o launcher.
         if (m.Msg == DeviceChange && m.WParam is Arrived or Removed) BeginInvoke(() => Post(new { ev = "drives" }));
         base.WndProc(ref m);
@@ -184,6 +240,12 @@ class Main : Form
                 while (jobKind == "play") await Task.Delay(50); // só libera o próximo jogo depois de desfazer o modo ultra
                 break;
             case "back": BackToGame(); return null;
+            case "padHold":
+                Pad.HoldMs = lib.C.PadHold = Math.Clamp(a.GetProperty("ms").GetInt32(), 0, 5000);
+                lib.Save();
+                if (Pad.AgentOn) Pad.SetAgent(true);
+                break;
+            case "padAlways": Pad.SetAgent(a.GetProperty("on").GetBoolean()); break;
             case "overlay":
                 var shown = lib.ProfileOf(G());
                 if (Settings.Get(shown, "ov") == "off") throw new InvalidOperationException("Escolha um formato para ver o exemplo.");
@@ -252,7 +314,7 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), job = new { kind = jobKind, game = jobGame, live = jobLive },
+            nvidiaApp = File.Exists(NvidiaApp), pad = new { hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
         };
     }

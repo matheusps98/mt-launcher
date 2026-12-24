@@ -20,6 +20,7 @@ MinVersion=10.0.19041
 ; Atualizar com o launcher aberto pede para fechá-lo
 AppMutex=MT Launcher
 SetupIconFile=icon.ico
+UsedUserAreasWarning=no
 UninstallDisplayIcon={app}\MTLauncher.exe
 WizardStyle=modern
 Compression=lzma2/max
@@ -40,6 +41,10 @@ Source: "dist\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Name: "{autoprograms}\MT Launcher"; Filename: "{app}\MTLauncher.exe"
 Name: "{autodesktop}\MT Launcher"; Filename: "{app}\MTLauncher.exe"; Tasks: desktop
 
+[Registry]
+; O launcher grava este valor quando a pessoa liga "Abrir pelo controle"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "MT Launcher"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
+
 [Run]
 ; O modo ultra e o FPS precisam de administrador: com a tarefa, o Windows não pergunta a cada jogo
 Filename: "{app}\MTLauncher.exe"; Parameters: "--install-task"; Flags: runhidden
@@ -47,4 +52,15 @@ Filename: "{app}\MTLauncher.exe"; Parameters: "--install-task"; Flags: runhidden
 Filename: "{app}\MTLauncher.exe"; Description: "{cm:LaunchProgram,MT Launcher}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im MTLauncher.exe"; Flags: runhidden; RunOnceId: "controle"
 Filename: "schtasks.exe"; Parameters: "/delete /tn ""MT Launcher"" /f"; Flags: runhidden; RunOnceId: "tarefa"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  { AppMutex já garantiu o launcher fechado: só pode restar o processo do controle, que prende o arquivo }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im MTLauncher.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;
