@@ -16,7 +16,33 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
 - **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde.
 
-Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada, e funciona inteiro com controle de Xbox, teclado ou mouse.
+Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
+
+## Com o controle
+
+O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os botões nas cores do controle e mudam conforme o que dá para fazer ali.
+
+| Botão | No launcher |
+|---|---|
+| A | Jogar, voltar ao jogo ou escolher |
+| B | Voltar ou finalizar o jogo aberto (pergunta antes) |
+| X | Ajustes |
+| Y | Trocar de perfil |
+| LB e RB | Passar jogos ou trocar de seção |
+| Exibir | Entrar e sair do Big Picture (`F11` no teclado) |
+
+| Atalho | Em qualquer programa, com o launcher aberto |
+|---|---|
+| Segurar Xbox por 5 s | Finaliza o jogo aberto, sem perguntar, e abre o launcher em Big Picture |
+| Xbox + Menu | Alterna entre o jogo e o launcher |
+| Xbox + Y | Mostra ou esconde as estatísticas |
+| Xbox + X | Tira ou devolve o som |
+| Xbox + direcional para cima ou para baixo | Volume |
+
+- Finalizar um jogo perde o que não foi salvo nele.
+- O controle vibra na hora de soltar, porque perto dos 6 segundos ele se desliga sozinho. Dá para trocar para 3 segundos em Ajustes > Controle.
+- No Windows, o botão Xbox também abre a Game Bar. Se atrapalhar, desligue isso nos ajustes dela.
+- Com o launcher fechado, só segurar o botão Xbox funciona, e só se você ligar isso em Ajustes > Controle > Com o launcher fechado.
 
 ## Bom saber
 

@@ -306,7 +306,9 @@ function drawSheet() {
 }
 const tabs = () => [['perfis', 'Perfis'], ...tags(game())];
 let lastSheet = 'Desempenho'; // o botão X volta para a última ficha aberta
+let byCell; // aberto por uma ficha da tela, e não pelo botão X
 function openSheet(name) {
+  if (!$('#sheet').open) byCell = !!document.activeElement.closest('[data-sheet]');
   sheet = lastSheet = name;
   drawSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
@@ -316,7 +318,8 @@ function openSheet(name) {
 $('#sheet').onclose = () => {
   const from = sheet;
   sheet = '';
-  ($(`:is(#page, #dock) [data-sheet="${from}"]`) ?? target())?.focus({ preventScroll: true }); // a ficha que abriu o modal pode ter sido redesenhada
+  const cell = byCell && $(`:is(#page, #dock) [data-sheet="${from}"]`); // procura de novo: pode ter sido redesenhada
+  (cell && shown(cell) ? cell : target())?.focus({ preventScroll: true });
 };
 
 function onStep({ game: id, step, state, text, pct }) {

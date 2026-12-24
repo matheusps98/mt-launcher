@@ -372,7 +372,7 @@ class Library
         report("system", "run", "Preparando o Windows");
         List<string> done = [], missing = [];
         var admin = (ultra || stats) && await Admin.Connect();
-        if (!admin) missing.Add("sem a permissão de administrador, FPS e ventoinhas ficam de fora");
+        if ((ultra || stats) && !admin) missing.Add("sem a permissão de administrador, FPS e ventoinhas ficam de fora");
         try
         {
             if (ultra && plan == "") plan = await Task.Run(Ultra.CreatePlan);
