@@ -252,6 +252,7 @@ class Main : Form
                 lib.Save();
                 break;
             case "cache": Library.SetCacheUnlimited(a.GetProperty("on").GetBoolean()); break;
+            case "matches": return lib.History.Of(Str("game"));
             case "icon": return await Task.Run(() => lib.IconOf(G()));
             case "art": return await lib.Art.Get(G(), Str("kind"));
             case "toSsd": return await Run("copy", G(), ct => lib.CopyToSsd(G(), Copying, ct));
@@ -350,7 +351,7 @@ class Main : Form
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

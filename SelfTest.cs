@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -132,6 +132,40 @@ static class SelfTest
         }
         Is(waited && found && over, $"acompanha o jogo aberto pelo programa da loja (espera {waited}, achou {found}, fechou {over})");
         Is(new GameTree(tmp, Path.Combine(tmp, "x.exe")) is var none && none.Mine.Length == 0 && !none.Outside, "sem jogo aberto não acompanha nada");
+    }
+
+    static void Matches(string tmp)
+    {
+        static Machine Pc(double free = 5, int gpu = 70) => new(40, 11, free, 99, gpu, 90, 3);
+        static Sample Second(double fps, double low, params double[] ms) => new(80, [5000], fps, low, ms, true);
+
+        var log = new MatchLog("Equilibrado");
+        for (int i = 0; i < 10; i++) log.Add(null, Pc(), true); // carregando, sem quadros
+        for (int i = 0; i < 100; i++) log.Add(Second(100, 80, 10, 11), Pc(), true);
+        for (int i = 0; i < 40; i++) log.Add(Second(1, 1), Pc(0.1, 99), false); // outro programa na frente
+        var hitch = Second(60, 20, 10, 120, 90);
+        log.Add(hitch, Pc(0.8, 81), true);
+        log.Add(hitch, Pc(), true); // a mesma leitura outra vez
+        for (int i = 0; i < 98; i++) log.Add(Second(50, 40, 20), Pc(), true);
+        for (int i = 0; i < 25; i++) log.Add(null, Pc(), false); // o launcher na frente, no fim
+        var m = log.Finish()!;
+        Is(m.Seconds == 210 && Math.Abs(m.Fps - 75.1) < .2 && m.Low == 80 && m is { Gpu: 81, Cpu: 80, Free: 0.8 }, $"resume a partida só com o jogo na frente ({m.Seconds} s, {m.Fps} FPS, 1% {m.Low})");
+        Is(m.Stutters == 0.6, $"conta cada travada uma vez ({m.Stutters} por minuto)");
+        Is(m is { Line.Length: 120, Span: 240 } && m.Line[0] == 100 && m.Line[^1] == 50 && m.Line.Count(x => x is null) is >= 18 and <= 21, "o gráfico começa no primeiro quadro e mostra as pausas");
+        var brief = new MatchLog("x");
+        for (int i = 0; i < 59; i++) brief.Add(Second(60, 60), Pc(), true);
+        Is(brief.Finish() is null, "abrir e fechar não conta como partida");
+        var blind = new MatchLog("x");
+        for (int i = 0; i < 60; i++) blind.Add(null, Pc(), true);
+        Is(blind.Finish() is { Fps: 0, Line.Length: 0, Seconds: 60, Gpu: 70 }, "sem administrador guarda tempo e temperatura");
+
+        var file = Path.Combine(tmp, "history.json");
+        var history = new History(file);
+        for (int i = 0; i < 35; i++) history.Add("a", m with { Seconds = 100 + i });
+        var again = new History(file).Of("a");
+        Is(again.Count == 30 && again[0].Seconds == 134 && again[0].Line.SequenceEqual(m.Line), "guarda as 30 últimas partidas");
+        File.WriteAllText(file, "{quebrado");
+        Is(new History(file).Of("a").Count == 0 && File.Exists(file + ".ruim"), "histórico estragado não impede de abrir");
     }
 
     static void Machine()

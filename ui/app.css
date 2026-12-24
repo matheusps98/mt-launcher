@@ -183,6 +183,34 @@ input[type=text]:focus { border-color: var(--cold); }
 progress { display: block; width: 100%; height: 10px; appearance: none; border: 0; }
 progress::-webkit-progress-bar { background: var(--abyss); border-radius: 2px; }
 progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold), var(--hot)); border-radius: 2px; }
+/* ---- partidas: as duas cores do gráfico foram conferidas para daltonismo e contraste ---- */
+:root { --fps: #2f97e0; --slow: #e8761a; }
+.recap { display: flex; align-items: center; gap: 18px; padding: 4px 0; text-align: left; }
+.recap svg { width: 150px; height: 40px; }
+.recap small { display: block; color: var(--fog); font-size: 13px; }
+.recap b { font: 600 18px/1.3 var(--display); }
+.recap:hover b { color: var(--cold); }
+.recap:focus-visible { outline-offset: 8px; }
+:is(.recap, .plot) path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+:is(.recap, .plot) path.fps { stroke: var(--fps); } :is(.recap, .plot) path.slow { stroke: var(--slow); }
+:is(.recap, .plot) path.band { fill: var(--fps); fill-opacity: .16; }
+.facts { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 14px 26px; }
+.facts small { display: block; color: var(--fog); font-size: 13px; }
+.facts b { font: 600 22px/1.25 var(--display); font-variant-numeric: tabular-nums; }
+.facts .warn b { color: var(--warn); }
+.plot { position: relative; margin-inline: 0; }
+.plot svg { display: block; width: 100%; }
+.plot path.grid { stroke: var(--line); stroke-width: 1; } .plot path.cross { stroke: var(--fog); stroke-width: 1; }
+.plot text { fill: var(--fog); font: 12px var(--body); text-anchor: end; font-variant-numeric: tabular-nums; } .plot text.t { text-anchor: start; }
+.plot figcaption { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 10px; font-size: 13px; }
+.k::before { content: ""; display: inline-block; width: 16px; height: 2px; margin-right: 8px; vertical-align: middle; background: var(--fps); } .k.slow::before { background: var(--slow); }
+.tip { position: absolute; top: 26px; display: flex; gap: 14px; padding: 7px 12px; background: var(--abyss); border: 1px solid var(--line); border-radius: 3px; font-size: 13px; white-space: nowrap; pointer-events: none; }
+.tip[hidden] { display: none; }
+.log { display: grid; font-variant-numeric: tabular-nums; }
+.log > * { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.5fr) 56px 56px 76px; gap: 14px; padding: 8px 12px; border-radius: 3px; text-align: left; }
+.log > * > :nth-child(n + 3) { text-align: right; } .log span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log .cols { color: var(--fog); font-size: 13px; padding-block: 0 4px; }
+.log button:hover { background: var(--lift); } .log button[aria-pressed=true] { background: var(--lift); box-shadow: inset 3px 0 0 var(--cold); }
 /* ---- controle do Xbox One S: botão preto com a letra colorida; apertado, a cor toma o botão ---- */
 :root { --k: var(--ice); }
 [data-b="0"] { --k: #7ed35a; } [data-b="1"] { --k: #ff5f57; } [data-b="2"] { --k: #4c9dff; } [data-b="3"] { --k: #ffc83d; }

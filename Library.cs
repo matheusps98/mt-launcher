@@ -54,6 +54,7 @@ class Library
     public Config C;
     public readonly Art Art = new(ArtDir);
     public readonly HelperLink Admin = new();
+    public readonly History History = new(Path.Combine(Data, "history.json"));
     public readonly string GpuName, DriverVersion;
     public readonly int GpuGen;
 
@@ -175,6 +176,7 @@ class Library
         if (g.Ssd != "") throw new InvalidOperationException("Apague primeiro a cópia no SSD, para seus saves voltarem ao HD.");
         Forget(g);
         Art.Forget(g.Id);
+        History.Forget(g.Id);
         C.Games.Remove(g);
         Save();
     }
@@ -363,7 +365,9 @@ class Library
             catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
             g.LastDriver = DriverVersion;
             Save();
-            await Follow(open, p, report);
+            var limit = Settings.Get(p, "fps");
+            match = (g.Id, new(limit == "0" ? p.Name : $"{p.Name}, até {limit} FPS"));
+            await Follow(open, match.Value.Log, p, report);
         }
         finally { open = null; GameWindow = 0; EndSession(); }
     }
@@ -402,6 +406,7 @@ class Library
     }
 
     GameTree? open;
+    (string Game, MatchLog Log)? match;
     public IntPtr GameWindow { get; private set; }
     public Overlay? Stats { get; private set; }
 
@@ -431,6 +436,9 @@ class Library
         Admin.Send("ultra off");
         Ultra.RestoreOthers();
         RestorePlan();
+        if (match is not { } played) return;
+        match = null;
+        if (played.Log.Finish() is { } done) History.Add(played.Game, done);
     }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -447,7 +455,7 @@ class Library
 
     // shortcut: se o programa da loja já estava aberto antes, não dá para saber que foi este jogo que o chamou;
     // nesse caso, aponte o .exe do jogo em "Trocar executável".
-    async Task Follow(GameTree game, Profile p, Report report)
+    async Task Follow(GameTree game, MatchLog log, Profile p, Report report)
     {
         var clock = Stopwatch.StartNew();
         TimeSpan early = TimeSpan.FromMinutes(2), patience = TimeSpan.FromMinutes(10), seen = default;
@@ -482,7 +490,8 @@ class Library
         report("start", "live", "Jogo aberto" + note);
         using var overlay = Stats = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow) : null;
         overlay?.Show();
-        while (Running() || Coming()) await Second();
+        for (bool on; (on = Running()) || Coming(); await Second())
+            if (on) log.Add(Admin.Last, global::Stats.Read(), game.Front);
         Stats = null;
         report("start", "ok", "Jogo fechado");
     }

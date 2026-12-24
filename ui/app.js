@@ -151,7 +151,7 @@ function front(g) {
   if (running() === g) return `<p class="now">Jogo aberto</p><div class="launch">${btn('back', key(0) + ic('play') + 'Voltar ao jogo', 'play')}${btn('end', key(1) + 'Finalizar jogo', 'btn end')}</div>`;
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
   <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', key(0) + ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
-    <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button></div></div></div>`;
+    <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button></div></div></div>${g.last ? recap(g.last) : ''}`;
 }
 
 const copying = g => S.job.kind === 'copy' && S.job.game === g.id;
@@ -272,6 +272,7 @@ const PADSVG = (() => {
 const SHEETS = {
   perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
     + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)],
+  partidas: matchSheet,
   arquivos: g => {
     const busy = S.job.kind !== '';
     return ['Este jogo', part(`<p>${!g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
@@ -306,7 +307,7 @@ function drawSheet() {
   <div class="body"><div class="head"><h2 id="sheetTitle">${title}</h2>${btn('close', key(1) + 'Fechar', 'btn quiet')}</div>${body}</div>`;
   d.querySelector('.body').scrollTop = top ?? 0;
 }
-const tabs = () => [['perfis', 'Perfis'], ...tags(game())];
+const tabs = () => [['perfis', 'Perfis'], ['partidas', 'Partidas'], ...tags(game())];
 let lastSheet = 'Desempenho'; // o botão X volta para a última ficha aberta
 let byCell; // aberto por uma ficha da tela, e não pelo botão X
 function openSheet(name) {
@@ -322,6 +323,7 @@ $('#sheet').onclose = () => {
   sheet = '';
   const cell = byCell && $(`:is(#page, #dock) [data-sheet="${from}"]`); // procura de novo: pode ter sido redesenhada
   (cell && shown(cell) ? cell : target())?.focus({ preventScroll: true });
+  drawHints(); // o foco pode ter voltado antes de a ficha fechar
 };
 
 function onStep({ game: id, step, state, text, pct }) {
@@ -343,7 +345,13 @@ const actions = {
   add: () => act('add', {}),
   play: async () => {
     const r = running(), next = game();
-    if (r && (!await ask(`Finalizar ${r.name} e abrir ${next.name}? O que não foi salvo em ${r.name} se perde.`, 'Finalizar e abrir') || !await endGame())) return;
+    if (r) {
+      if (!await ask(`Finalizar ${r.name} e abrir ${next.name}? O que não foi salvo em ${r.name} se perde.`, 'Finalizar e abrir')) return;
+      swapping = true;
+      const closed = await endGame();
+      swapping = false;
+      if (!closed) return;
+    }
     session = work('play');
   },
   back: () => call('back'),
@@ -352,6 +360,7 @@ const actions = {
   dropSsd: async () => await ask('Os saves e arquivos novos voltam para o HD e depois a cópia no SSD é apagada.', 'Apagar do SSD') && work('dropSsd', 'Cópia apagada do SSD.'),
   cancel: () => call('cancel'),
   close: () => $('#sheet').close(),
+  cap: d => { const p = profileOf(game()); p.values.fps = d.cap; act('saveProfile', { profile: p }, `Limite de ${d.cap} FPS ligado. Vale na próxima partida.`); },
   overlay: () => act('overlay', { game: game().id }),
   big: () => call('window', { what: 'big' }),
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
@@ -368,7 +377,7 @@ const actions = {
   deleteProfile: async () => { const p = profileOf(game()); if (await ask(`Apagar o perfil ${p.name}? Os jogos dele passam para ${S.profiles.find(x => x !== p).name}.`, 'Apagar perfil')) act('deleteProfile', { profile: p.id }); },
   rumble: () => call('rumble'),
 };
-let session; // a partida em andamento termina antes de outra começar
+let session, swapping; // a partida em andamento termina antes de outra começar, e nesse caso o relatório não aparece no meio
 async function endGame() {
   const b = $('[data-act=end]');
   if (b) { b.disabled = true; b.textContent = 'Finalizando'; }
@@ -379,6 +388,7 @@ async function endGame() {
 async function work(m, done) {
   const id = game().id;
   live[id] = {};
+  const before = game().last?.at;
   S.job = { kind: m === 'play' ? 'play' : 'copy', game: id };
   if (m === 'play' && sheet) $('#sheet').close();
   draw();
@@ -386,6 +396,8 @@ async function work(m, done) {
   // o resultado da última partida fica visível só se algo precisa de atenção
   if (!Object.values(live[id]).some(s => s.state === 'warn')) live[id] = {};
   draw();
+  // ao fechar o jogo, o relatório da partida abre sozinho
+  if (m === 'play' && !swapping && !modal() && game()?.id === id && game().last && game().last.at !== before) openSheet('partidas');
 }
 let still, stillTimer; // jogo em que a passagem parou: só ele carrega o fundo grande
 function select(id) {
@@ -427,7 +439,8 @@ document.addEventListener('click', e => {
   }
   else if (d.sheet) openSheet(d.sheet);
   else if (d.seg) choose(d.seg, d.v);
-  else actions[d.act]?.();
+  else if (d.match) { match = +d.match; draw(); $('.plot')?.scrollIntoView({ block: 'nearest' }); }
+  else actions[d.act]?.(d);
 });
 document.addEventListener('change', e => {
   const text = e.target.value?.trim();

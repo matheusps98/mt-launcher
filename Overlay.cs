@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using Microsoft.VisualBasic.Devices;
 
 /// Uso da máquina, sem administrador. Valores da placa ficam em -1 sem NVIDIA.
-record Machine(int Cpu, double Ram, int Gpu, int GpuTemp, int Watts, double Vram);
+record Machine(int Cpu, double Ram, double Free, int Gpu, int GpuTemp, int Watts, double Vram);
 
 static class Stats
 {
@@ -25,20 +25,29 @@ static class Stats
         try { return nvmlInit_v2() == 0 && nvmlDeviceGetHandleByIndex_v2(0, out var d) == 0 ? d : 0; }
         catch (DllNotFoundException) { return 0; }
     });
-    static long idleBefore, allBefore;
+    static long idleBefore, allBefore, readAt;
+    static Machine? last;
 
+    /// A faixa e o histórico leem no mesmo segundo: a segunda leitura repete a primeira, porque o uso do processador é medido entre uma e outra.
     public static Machine Read()
+    {
+        if (last != null && Environment.TickCount64 - readAt < 500) return last;
+        readAt = Environment.TickCount64;
+        return last = Measure();
+    }
+
+    static Machine Measure()
     {
         GetSystemTimes(out var idle, out var kernel, out var user); // o tempo do núcleo já inclui o ocioso
         long all = kernel + user, span = all - allBefore;
         var cpu = span > 0 ? (int)Math.Round(100 - 100.0 * (idle - idleBefore) / span) : 0;
         (idleBefore, allBefore) = (idle, all);
-        var ram = (Computer.TotalPhysicalMemory - Computer.AvailablePhysicalMemory) / (double)(1 << 30);
-        if (Card.Value is 0) return new(cpu, ram, -1, -1, -1, -1);
+        double free = Computer.AvailablePhysicalMemory / (double)(1 << 30), ram = Computer.TotalPhysicalMemory / (double)(1 << 30) - free;
+        if (Card.Value is 0) return new(cpu, ram, free, -1, -1, -1, -1);
         nvmlDeviceGetUtilizationRates(Card.Value, out var use);
         nvmlDeviceGetTemperature(Card.Value, 0, out var heat);
         nvmlDeviceGetMemoryInfo(Card.Value, out var memory);
-        return new(cpu, ram, (int)use.Gpu, (int)heat, nvmlDeviceGetPowerUsage(Card.Value, out var mw) == 0 ? (int)(mw / 1000) : -1, memory.Used / (double)(1 << 30));
+        return new(cpu, ram, free, (int)use.Gpu, (int)heat, nvmlDeviceGetPowerUsage(Card.Value, out var mw) == 0 ? (int)(mw / 1000) : -1, memory.Used / (double)(1 << 30));
     }
 }
 

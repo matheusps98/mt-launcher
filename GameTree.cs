@@ -34,6 +34,8 @@ class GameTree
     public bool Outside { get; private set; }
     /// Já apareceu um programa do jogo diferente do executável escolhido.
     public bool Moved { get; private set; }
+    /// O jogo é o programa que está na frente.
+    public bool Front { get; private set; }
     public bool Ending;
 
     public GameTree(string root, string exe) => (this.root, this.exe) = (Path.TrimEndingDirectorySeparator(root) + "\\", exe);
@@ -97,6 +99,7 @@ class GameTree
             if (rank > best) { main?.Dispose(); (main, best) = (p, rank); } else p.Dispose();
         }
         if (main != null) Moved |= !Same(paths[main.Id], exe);
+        Front = main?.Id == front;
         return main;
     }
 }
