@@ -204,26 +204,35 @@ function drawArt(g, mine) {
   }
 }
 
+// Só as lâminas na tela ou perto dela buscam arte. As outras soltam a imagem, então uma lista enorme pesa como uma pequena.
+const near = new Set(), blades = new Map();
+const watch = new IntersectionObserver(seen => {
+  for (const e of seen) near[e.isIntersecting ? 'add' : 'delete'](e.target.dataset.game);
+  draw();
+}, { root: $('#games'), rootMargin: '0px 50%' });
+
 // As lâminas não são recriadas a cada redesenho: é isso que deixa a passagem entre jogos animada.
 function drawGames(g) {
   const track = $('#track');
   $('#games').hidden = !g;
   $('#count').textContent = S.games.length > 1 ? `${S.games.indexOf(g) + 1} de ${S.games.length}` : '';
-  const blades = S.games.map(x => {
-    let b = track.querySelector(`[data-game="${x.id}"]`);
-    if (!b) { b = document.createElement('button'); b.className = 'blade'; b.dataset.game = x.id; }
-    const c = cover(x), l = logo(x), i = !c && icon(x), mark = running() === x ? 'Jogo aberto' : !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
+  const row = S.games.map(x => {
+    let b = blades.get(x.id);
+    if (!b) { b = document.createElement('button'); b.className = 'blade'; b.dataset.game = x.id; blades.set(x.id, b); watch.observe(b); }
+    const on = near.has(x.id) || x === g, c = on && cover(x), l = on && logo(x), i = c === false && on && icon(x), mark = running() === x ? 'Jogo aberto' : !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
     const html = (c ? `<img class="pic" src="${c}" alt="">` : '') + `<span class="foot">${i ? `<img class="app" src="${i}" alt="">` : ''}${l ? `<img src="${l}" alt="">` : esc(x.name)}${mark ? `<span class="mark${x.found ? ' good' : ''}">${mark}</span>` : ''}</span>`;
     if (b.html !== html) b.innerHTML = b.html = html;
     b.classList.toggle('off', !x.found);
+    b.classList.toggle('wait', c === null);
     b.ariaCurrent = x === g;
     b.ariaLabel = [x === g ? `Jogar ${x.name}` : x.name, mark].filter(Boolean).join(', ');
     return b;
   });
   let add = track.querySelector('[data-act=add]');
   if (!add) { add = document.createElement('button'); add.className = 'blade add'; add.dataset.act = 'add'; add.innerHTML = '<span class="foot"><i></i>Adicionar jogos</span>'; }
-  blades.push(add);
-  if (blades.length !== track.children.length || blades.some((b, i) => b !== track.children[i])) track.replaceChildren(...blades);
+  row.push(add);
+  for (const [id, b] of blades) if (!row.includes(b)) { watch.unobserve(b); blades.delete(id); near.delete(id); }
+  if (row.length !== track.children.length || row.some((b, i) => b !== track.children[i])) track.replaceChildren(...row);
   track.style.setProperty('--i', S.games.indexOf(g));
   track.style.setProperty('--rest', S.games.length - S.games.indexOf(g));
 }

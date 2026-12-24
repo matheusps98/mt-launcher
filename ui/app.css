@@ -41,6 +41,8 @@ p { max-width: 62ch; }
 .blade { position: relative; flex: none; width: var(--slice); height: 100%; padding: 0; overflow: hidden; transform: skewX(var(--lean)); background: var(--deep); box-shadow: -4px 0 0 var(--abyss), 4px 0 0 var(--abyss); }
 .blade::after { content: ""; position: absolute; inset: 0; border-left: 1px solid #ffffff40; background: linear-gradient(0deg, #060a13f5 4%, #060a1300 46%); }
 .blade .pic { position: absolute; top: 0; left: -9vh; width: calc(100% + 18vh); height: 100%; object-fit: cover; transform: skewX(var(--unlean)); filter: brightness(.66) saturate(.9); }
+/* buscando a capa: um brilho passa na mesma inclinação */
+.blade.wait { background: linear-gradient(90deg, var(--deep) 30%, #1b2f55 50%, var(--deep) 70%) 0 0 / 300% 100%; }
 .blade:hover { width: calc(var(--slice) * 1.25); }
 .blade:hover .pic { filter: none; }
 .blade .foot { position: absolute; z-index: 1; left: 0; right: 0; bottom: 26px; display: grid; justify-items: center; gap: 10px; padding: 0 10px; transform: translateX(1.5vh) skewX(var(--unlean)); font: 600 16px/1.25 var(--display); overflow-wrap: anywhere; }
@@ -241,6 +243,8 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
   .blade > * { transition: opacity .3s, filter .2s; }
   #hot { transition: clip-path .5s linear; } #edge { transition: left .5s linear, opacity .3s; }
   #sheet[open], #ask[open] { animation: rise .2s var(--ease); }
+  .blade.wait { animation: seek 1.3s linear infinite; }
+  @keyframes seek { from { background-position: 100% 0; } to { background-position: 0 0; } }
   @keyframes rise { from { opacity: 0; translate: 0 14px; } }
 }
 
