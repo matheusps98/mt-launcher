@@ -25,7 +25,8 @@ const profileOf = g => S.profiles.find(p => p.id === g.profileId) ?? S.profiles[
 const value = (p, key) => p.values[key] ?? S.settings.find(s => s.key === key).options[0].v;
 const label = (p, key) => S.settings.find(s => s.key === key).options.find(o => o.v === value(p, key))?.label ?? '';
 const newDriver = g => g.lastDriver && g.lastDriver !== S.gpu.driver;
-const playing = () => S.job.kind === 'play';
+const playing = () => S.job.kind === 'play' && !S.job.live; // preparando: a tela é só do jogo que vai abrir
+const running = () => S.job.live && S.games.find(g => g.id === S.job.game); // aberto: dá para passear pelos outros
 
 let toastTimer;
 function toast(text, good) {
@@ -47,12 +48,16 @@ async function act(m, a, done) {
 }
 async function refresh() { S = await call('state'); draw(); }
 function ask(text, yes) {
-  const d = $('#ask');
+  const d = $('#ask'), id = gameId;
   d.querySelector('p').textContent = text;
   d.querySelector('[value=yes]').textContent = yes;
   d.returnValue = '';
   d.showModal();
-  return new Promise(r => d.onclose = () => r(d.returnValue === 'yes'));
+  return new Promise(r => d.onclose = () => {
+    // o navegador devolve o foco à lâmina de antes, e o foco escolhe o jogo
+    if (!sheet && document.activeElement.closest('#track')) { select(id); target()?.focus({ preventScroll: true }); }
+    r(d.returnValue === 'yes');
+  });
 }
 $('#ask').onclick = e => e.target.value && $('#ask').close(e.target.value);
 
@@ -104,8 +109,9 @@ const empty = () => `<h1>Adicione seus jogos</h1><p>Conecte o HD externo e escol
 
 const ic = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 function front(g) {
-  const busy = S.job.kind !== '', warns = Object.values(live[g.id] ?? {}).filter(s => s.state === 'warn').map(s => s.text);
+  const busy = S.job.kind === 'copy', warns = Object.values(live[g.id] ?? {}).filter(s => s.state === 'warn').map(s => s.text);
   if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Este jogo.`);
+  if (running() === g) return `<p class="now">Jogo aberto</p><div class="launch">${btn('back', ic('play') + 'Voltar ao jogo', 'play')}${btn('end', 'Finalizar jogo', 'btn end')}</div>`;
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
   <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
     <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button></div></div></div>`;
@@ -171,7 +177,7 @@ function drawGames(g) {
   const blades = S.games.map(x => {
     let b = track.querySelector(`[data-game="${x.id}"]`);
     if (!b) { b = document.createElement('button'); b.className = 'blade'; b.dataset.game = x.id; }
-    const c = cover(x), l = logo(x), i = !c && icon(x), mark = !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
+    const c = cover(x), l = logo(x), i = !c && icon(x), mark = running() === x ? 'Jogo aberto' : !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
     const html = (c ? `<img class="pic" src="${c}" alt="">` : '') + `<span class="foot">${i ? `<img class="app" src="${i}" alt="">` : ''}${l ? `<img src="${l}" alt="">` : esc(x.name)}${mark ? `<span class="mark${x.found ? ' good' : ''}">${mark}</span>` : ''}</span>`;
     if (b.html !== html) b.innerHTML = b.html = html;
     b.classList.toggle('off', !x.found);
@@ -248,6 +254,7 @@ $('#sheet').onclose = () => {
 
 function onStep({ game: id, step, state, text, pct }) {
   const before = live[id]?.[step];
+  if (step === 'start' && state === 'live') S.job.live = true;
   (live[id] ??= {})[step] = { state, text, pct };
   if (before?.state !== state || pct == null) return draw();
   // durante o progresso só troca texto, barra e cor da arte; redesenhar tudo a cada aviso perderia cliques
@@ -262,7 +269,13 @@ function onStep({ game: id, step, state, text, pct }) {
 // ---- ações ----
 const actions = {
   add: () => act('add', {}),
-  play: () => work('play'),
+  play: async () => {
+    const r = running(), next = game();
+    if (r && (!await ask(`Finalizar ${r.name} e abrir ${next.name}? O que não foi salvo em ${r.name} se perde.`, 'Finalizar e abrir') || !await endGame())) return;
+    session = work('play');
+  },
+  back: () => call('back'),
+  end: async () => { const r = running(); if (r && await ask(`Finalizar ${r.name}? O que não foi salvo no jogo se perde.`, 'Finalizar jogo')) endGame(); },
   toSsd: () => work('toSsd', 'Cópia pronta. O jogo agora abre do SSD.'),
   dropSsd: async () => await ask('Os saves e arquivos novos voltam para o HD e depois a cópia no SSD é apagada.', 'Apagar do SSD') && work('dropSsd', 'Cópia apagada do SSD.'),
   cancel: () => call('cancel'),
@@ -282,6 +295,14 @@ const actions = {
   deleteProfile: async () => { const p = profileOf(game()); if (await ask(`Apagar o perfil ${p.name}? Os jogos dele passam para ${S.profiles.find(x => x !== p).name}.`, 'Apagar perfil')) act('deleteProfile', { profile: p.id }); },
   rumble: () => pad()?.vibrationActuator?.playEffect('dual-rumble', { duration: 500, strongMagnitude: .8, weakMagnitude: .8 }),
 };
+let session; // a partida em andamento termina antes de outra começar
+async function endGame() {
+  const b = $('[data-act=end]');
+  if (b) { b.disabled = true; b.textContent = 'Finalizando'; }
+  try { await call('end'); } catch (e) { toast(e.message); draw(); return false; }
+  await session;
+  return true;
+}
 async function work(m, done) {
   const id = game().id;
   live[id] = {};
@@ -324,7 +345,8 @@ document.addEventListener('click', e => {
   if (d.game) {
     select(d.game);
     if (e.detail && ahead !== d.game) return;
-    if (S.job.kind) toast('Espere a cópia terminar.');
+    if (S.job.kind === 'copy') toast('Espere a cópia terminar.');
+    else if (running() === game()) actions.back();
     else game().found ? actions.play() : openSheet('arquivos');
   }
   else if (d.sheet) openSheet(d.sheet);
@@ -375,9 +397,9 @@ document.addEventListener('keydown', e => {
 const press = {
   0: () => document.activeElement?.click(),
   1: () => modal()?.close(),
-  3: () => { if (modal() || S.job.kind || !game()) return; const i = S.profiles.indexOf(profileOf(game())); choose('perfil', S.profiles[(i + 1) % S.profiles.length].id); },
+  3: () => { if (modal() || S.job.kind === 'copy' || playing() || !game()) return; const i = S.profiles.indexOf(profileOf(game())); choose('perfil', S.profiles[(i + 1) % S.profiles.length].id); },
   4: () => turn(-1), 5: () => turn(1),
-  9: () => modal() || $('[data-act=play]:enabled')?.click(),
+  9: () => modal() || $('#page :is([data-act=play], [data-act=back]):enabled')?.click(),
   12: () => move(0, -1), 13: () => move(0, 1), 14: () => move(-1, 0), 15: () => move(1, 0),
 };
 // LB e RB passam jogos; com os ajustes abertos, passam de seção

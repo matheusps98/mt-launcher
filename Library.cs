@@ -354,9 +354,10 @@ class Library
             catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
             g.LastDriver = DriverVersion;
             Save();
+            runningExe = exe;
             await Follow(Path.GetFileNameWithoutExtension(exe), p, report);
         }
-        finally { EndSession(); }
+        finally { runningExe = ""; GameWindow = 0; EndSession(); }
     }
 
     /// Deixa o Windows por conta do jogo. EndSession desfaz tudo o que for ligado aqui.
@@ -392,6 +393,45 @@ class Library
         report("system", missing.Count > 0 ? "warn" : "ok", text == "" ? "Pronto" : char.ToUpper(text[0]) + text[1..]);
     }
 
+    string runningExe = "";
+    public IntPtr GameWindow { get; private set; }
+
+    /// Pede para o jogo fechar, como no X da janela. Se ele não atender em 6 s, encerra à força.
+    public async Task EndGame()
+    {
+        if (runningExe == "") return;
+        var exe = runningExe;
+        // Confere o caminho para nunca encerrar outro programa com o mesmo nome.
+        List<Process> Mine()
+        {
+            var mine = new List<Process>();
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+            {
+                var same = false;
+                try { same = string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase); }
+                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { } // protegido ou já fechou
+                if (same) mine.Add(p); else p.Dispose();
+            }
+            return mine;
+        }
+        foreach (var p in Mine()) using (p) p.CloseMainWindow();
+        for (int i = 0; i < 24; i++)
+        {
+            var left = Mine();
+            left.ForEach(p => p.Dispose());
+            if (left.Count == 0) break;
+            await Task.Delay(250);
+        }
+        foreach (var p in Mine())
+            using (p)
+                try { p.Kill(true); }
+                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
+        await Task.Delay(300);
+        var alive = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
+        foreach (var p in alive) p.Dispose();
+        if (alive.Length > 0 && runningExe != "") throw new InvalidOperationException("O Windows não deixou finalizar este jogo. Feche pelo menu dele.");
+    }
+
     public void EndSession()
     {
         Admin.Send("ultra off");
@@ -402,14 +442,13 @@ class Library
     // shortcut: acompanha pelo nome do executável; se ele só abrir outro programa, aponte o .exe final em "Trocar executável".
     async Task Follow(string name, Profile p, Report report)
     {
-        IntPtr window = 0;
         var pid = 0;
         bool Running()
         {
             var ps = Process.GetProcessesByName(name);
             if ((ps.FirstOrDefault(x => x.MainWindowHandle != 0) ?? ps.FirstOrDefault()) is { } main)
             {
-                window = main.MainWindowHandle;
+                GameWindow = main.MainWindowHandle;
                 if (main.Id != pid) Admin.Send("fps " + (pid = main.Id));
             }
             foreach (var x in ps) x.Dispose();
@@ -424,9 +463,9 @@ class Library
                     try { x.PriorityClass = ProcessPriorityClass.High; }
                     catch (Exception e) when (e is Win32Exception or InvalidOperationException) { note = " (o Windows não deixou subir a prioridade)"; }
         report("start", "live", "Jogo aberto" + note);
-        using var overlay = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => window) : null;
+        using var overlay = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow) : null;
         overlay?.Show();
-        while (Running()) await Task.Delay(2000);
+        while (Running()) await Task.Delay(1000);
         report("start", "ok", "Jogo fechado");
     }
 }

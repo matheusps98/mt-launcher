@@ -30,6 +30,7 @@ class Main : Form
     readonly Library lib = new();
     CancellationTokenSource? job; // uma tarefa por vez: copiar e jogar disputariam o mesmo HD
     string jobKind = "", jobGame = "";
+    bool jobLive; // o jogo já abriu
     long lastProgress;
     FormWindowState before;
 
@@ -122,7 +123,7 @@ class Main : Form
         using var cts = job = new();
         (jobKind, jobGame) = (kind, g.Id);
         try { await work(cts.Token); }
-        finally { job = null; jobKind = jobGame = ""; }
+        finally { job = null; jobKind = jobGame = ""; jobLive = false; }
         return await State();
     }
 
@@ -173,11 +174,16 @@ class Main : Form
                     await lib.Play(G(), (step, state, text, pct) =>
                     {
                         Report(step, state, text, pct);
-                        if (state == "live") BeginInvoke(() => Playing(true));
+                        if (state == "live") { jobLive = true; BeginInvoke(() => Playing(true)); }
                     }, ct);
                     Playing(false);
                 });
             case "cancel": job?.Cancel(); return null;
+            case "end":
+                await lib.EndGame();
+                while (jobKind == "play") await Task.Delay(50); // só libera o próximo jogo depois de desfazer o modo ultra
+                break;
+            case "back": BackToGame(); return null;
             case "overlay":
                 var shown = lib.ProfileOf(G());
                 if (Settings.Get(shown, "ov") == "off") throw new InvalidOperationException("Escolha um formato para ver o exemplo.");
@@ -210,10 +216,22 @@ class Main : Form
     /// Durante o jogo o launcher some da frente e devolve memória ao sistema.
     void Playing(bool on)
     {
-        if (on) before = WindowState;
+        if (on && WindowState != FormWindowState.Minimized) before = WindowState;
         WindowState = on ? FormWindowState.Minimized : before;
         web.CoreWebView2.MemoryUsageTargetLevel = on ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
         if (!on) Activate();
+    }
+
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+
+    void BackToGame()
+    {
+        if (lib.GameWindow == 0) return;
+        if (IsIconic(lib.GameWindow)) ShowWindow(lib.GameWindow, 9);
+        SetForegroundWindow(lib.GameWindow);
+        Playing(true);
     }
 
     string? PickFolder(string title)
@@ -234,7 +252,7 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), job = new { kind = jobKind, game = jobGame },
+            nvidiaApp = File.Exists(NvidiaApp), job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
