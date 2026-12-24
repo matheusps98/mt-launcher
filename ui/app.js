@@ -85,6 +85,36 @@ const hero = g => want(g, 'hero', () => picture(g, 'hero'));
 const logo = g => want(g, 'logo', () => picture(g, 'logo'));
 const icon = g => want(g, 'icon', () => call('icon', { game: g.id }));
 
+// ---- controle: cada botão desenhado como no Xbox One S, e aceso enquanto está apertado ----
+const pad = () => navigator.getGamepads().find(p => p?.connected);
+const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Exibir', 'Menu', 'Analógico esquerdo', 'Analógico direito', 'Cima', 'Baixo', 'Esquerda', 'Direita', 'Xbox'];
+const XMARK = '<path class="x" d="M7.6 7.9c2.6 1.3 6.6 5.6 8.4 9M16.4 7.9c-2.6 1.3-6.6 5.6-8.4 9"/>';
+const SHAPES = {
+  4: '<path class="cap" d="M2 17V11.5C2 8.5 4.5 7 8 7h18v10z"/><text x="14.5" y="15.6">LB</text>', 5: '<path class="cap" d="M28 17v-5.5C28 8.5 25.5 7 22 7H4v10z"/><text x="15.5" y="15.6">RB</text>',
+  8: '<circle class="cap" cx="12" cy="12" r="10.5"/><path class="line" d="M7.5 8h6v5.5h-6zM10.5 13.5V16h6v-5.5h-3"/>', 9: '<circle class="cap" cx="12" cy="12" r="10.5"/><path class="line" d="M7.5 8.5h9M7.5 12h9M7.5 15.5h9"/>',
+  16: `<circle class="cap" cx="12" cy="12" r="10.5"/>${XMARK}`,
+};
+const CROSS = 'M9 2.5h6V9h6.5v6H15v6.5H9V15H2.5V9H9z', ARMS = { 12: 'M9.5 3h5v6h-5z', 13: 'M9.5 15h5v6h-5z', 14: 'M3 9.5h6v5H3z', 15: 'M15 9.5h6v5h-6z' };
+const key = i => `<svg class="key" data-b="${i}" viewBox="${i === 4 || i === 5 ? '1 6 28 12' : '0 0 24 24'}" role="img" aria-label="${BUTTONS[i]}">${SHAPES[i] ?? (ARMS[i] ? `<path class="cap" d="${CROSS}"/><path class="arm" d="${ARMS[i]}"/>` : `<circle class="cap" cx="12" cy="12" r="10.5"/><text x="12" y="16.8">${BUTTONS[i]}</text>`)}</svg>`;
+
+// o que cada botão faz agora: muda com a tela e com o que está em foco
+function hints() {
+  const g = game(), f = document.activeElement, r = running();
+  if ($('#ask').open) return [[[0], f?.value === 'no' ? 'Voltar' : $('#ask [value=yes]').textContent], [[1], 'Voltar']];
+  if (sheet) return [[[0], 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
+  if (!g) return [[[0], 'Escolher pasta']];
+  if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
+  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.sheet ? 'Abrir' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
+  return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], ...(r ? [[[16], `Segure para finalizar ${r.name}`]] : [])];
+}
+function drawHints() {
+  const on = !!pad(), bar = $('#hints');
+  document.body.classList.toggle('pad', on);
+  bar.hidden = !on;
+  const html = on && S ? hints().map(([keys, text]) => `<span>${keys.map(key).join('')}${esc(text)}</span>`).join('') : '';
+  if (bar.html !== html) bar.innerHTML = bar.html = html;
+}
+
 // ---- tela ----
 const btn = (act, text, cls = 'btn', extra = '') => `<button data-act="${act}" class="${cls}" ${extra}>${text}</button>`;
 const seg = (name, options, current, off) => `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${options.map(o =>
@@ -103,6 +133,7 @@ function draw() {
     $('#dock').innerHTML = !g ? '' : tags(g).map(([id, name, text, warn]) => `<button class="cell${warn ? ' warn' : ''}" data-sheet="${id}">${ic(id)}<small>${name}</small><b>${esc(text)}</b></button>`).join('');
   }
   if (sheet && !f?.matches('#sheet input')) drawSheet(); // não apaga o que está sendo digitado
+  drawHints();
   const now = document.activeElement;
   if (now === document.body || !shown(now)) ([...(modal() ?? document).querySelectorAll('button:enabled')].find(b => JSON.stringify(b.dataset) === key && shown(b)) ?? target())?.focus({ preventScroll: true, focusVisible });
 }
@@ -113,9 +144,9 @@ const ic = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg
 function front(g) {
   const busy = S.job.kind === 'copy', warns = Object.values(live[g.id] ?? {}).filter(s => s.state === 'warn').map(s => s.text);
   if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Este jogo.`);
-  if (running() === g) return `<p class="now">Jogo aberto</p><div class="launch">${btn('back', ic('play') + 'Voltar ao jogo', 'play')}${btn('end', 'Finalizar jogo', 'btn end')}</div>`;
+  if (running() === g) return `<p class="now">Jogo aberto</p><div class="launch">${btn('back', key(0) + ic('play') + 'Voltar ao jogo', 'play')}${btn('end', key(1) + 'Finalizar jogo', 'btn end')}</div>`;
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
-  <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
+  <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', key(0) + ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
     <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button></div></div></div>`;
 }
 
@@ -197,8 +228,6 @@ function drawGames(g) {
 
 // ---- modais ----
 const part = (...html) => `<div class="part">${html.join('')}</div>`;
-const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Exibir', 'Menu', 'L3', 'R3', 'Cima', 'Baixo', 'Esquerda', 'Direita', 'Xbox'];
-const pad = () => navigator.getGamepads().find(p => p?.connected);
 
 function settingsSheet(group, g) {
   const p = profileOf(g);
@@ -210,6 +239,23 @@ function settingsSheet(group, g) {
       ${off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', '') || 'outra marca')}.</p>` : ''}</div>`;
   }).join('')}${group === 'Overlay' ? part('<p class="dim">Mostra FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas. FPS e temperatura do processador precisam da permissão de administrador.</p>', btn('overlay', 'Ver exemplo na tela')) : ''}`;
 }
+// Xbox One S branco, visto de frente
+const PADSVG = (() => {
+  const face = (i, x, y) => `<g data-b="${i}" class="face"><circle cx="${x}" cy="${y}" r="14.5"/><text x="${x}" y="${y + 6.5}">${BUTTONS[i]}</text></g>`;
+  const stick = (c, i, x, y) => `<circle class="well" cx="${x}" cy="${y}" r="30"/><g class="${c}"><g data-b="${i}" class="stick"><circle cx="${x}" cy="${y}" r="23"/><circle class="grip" cx="${x}" cy="${y}" r="15.5"/></g></g>`;
+  const arm = (i, d) => `<path data-b="${i}" class="arm" d="${d}"/>`;
+  return `<svg id="pad" viewBox="30 0 400 288" role="img" aria-label="Controle do Xbox One S">
+  <defs><linearGradient id="shell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfcff"/><stop offset=".55" stop-color="#dfe5ef"/><stop offset="1" stop-color="#aab6ca"/></linearGradient></defs>
+  <g class="trigger"><path d="M101 46c0-26 11-42 30-42 16 0 26 12 29 38z"/><path class="t6" fill-opacity="0" d="M101 46c0-26 11-42 30-42 16 0 26 12 29 38z"/><path d="M359 46c0-26-11-42-30-42-16 0-26 12-29 38z"/><path class="t7" fill-opacity="0" d="M359 46c0-26-11-42-30-42-16 0-26 12-29 38z"/><text x="131" y="29">LT</text><text x="329" y="29">RT</text></g>
+  <g data-b="4" class="bumper"><path d="M80 86c4-32 22-46 52-48l54 5 14 30z"/><text x="138" y="54">LB</text></g><g data-b="5" class="bumper"><path d="M380 86c-4-32-22-46-52-48l-54 5-14 30z"/><text x="322" y="54">RB</text></g>
+  <path fill="url(#shell)" d="M132 58c-29 0-47 13-57 41-16 50-30 108-30 147 0 38 29 47 49 25 20-24 34-50 63-54 24-3 122-3 146 0 29 4 43 30 63 54 20 22 49 13 49-25 0-39-14-97-30-147-10-28-28-41-57-41-16 0-22 7-36 7H168c-14 0-20-7-36-7z"/>
+  <path class="seam" d="M168 65c10 26 28 40 62 40s52-14 62-40M80 118c22 66 58 88 72 98M380 118c-22 66-58 88-72 98"/>
+  ${stick('ls', 10, 130, 118)}${stick('rs', 11, 284, 172)}
+  <circle class="well" cx="176" cy="172" r="30"/><path class="cross" d="M168 148h16v16h16v16h-16v16h-16v-16h-16v-16h16z"/>${arm(12, 'M168 148h16v16h-16z')}${arm(13, 'M168 180h16v16h-16z')}${arm(14, 'M152 164h16v16h-16z')}${arm(15, 'M184 164h16v16h-16z')}
+  ${face(3, 330, 87)}${face(1, 361, 118)}${face(0, 330, 149)}${face(2, 299, 118)}
+  <g data-b="16" class="guide"><circle cx="230" cy="84" r="17"/><path d="M222 77c4 2 11 9 15 16M238 77c-4 2-11 9-15 16"/></g>
+  <g data-b="8" class="small"><circle cx="203" cy="122" r="9"/><path d="M199 118.5h5v4.5h-5zM202 123v2.5h5V121h-3"/></g><g data-b="9" class="small"><circle cx="257" cy="122" r="9"/><path d="M253 119h8M253 122h8M253 125h8"/></g></svg>`;
+})();
 const SHEETS = {
   perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
     + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)],
@@ -227,11 +273,12 @@ const SHEETS = {
     '<p class="dim">Quem compila é o jogo ou o driver. Sem limite, nada precisa ser compilado de novo por falta de espaço.</p>',
     S.gpu.name ? `<div class="row">${btn('cache', S.cache.unlimited ? 'Voltar ao limite' : 'Tirar o limite')}${S.nvidiaApp ? btn('nvidia', 'Abrir NVIDIA App', 'btn quiet') : ''}</div>` : '')],
   controle: () => {
-    const p = pad();
-    return ['Controle', part(`<p>${p ? `${esc(p.id)}. Aperte os botões para testar.` : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'}</p>`,
-      p ? `<div class="pad">${p.buttons.map((_, i) => `<span data-b="${i}">${BUTTONS[i] ?? i}</span>`).join('')}<span data-s="0">Esq.</span><span data-s="2">Dir.</span></div>${btn('rumble', 'Testar vibração')}` : '')
-      + part(`<div class="name">Segurar o botão Xbox</div><p class="dim">Fecha o jogo aberto e traz o launcher, de dentro de qualquer programa. O controle vibra na hora de soltar: perto de 6 segundos ele se desliga sozinho.</p>`,
+    const p = pad(), combo = (keys, text) => `<li><span>${keys.map(key).join('')}</span>${text}</li>`;
+    return ['Controle', part(PADSVG, `<div class="row"><p>${p ? 'Aperte os botões: o desenho acompanha.' : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'} <b id="lastKey" aria-live="polite"></b></p>${p ? btn('rumble', 'Testar vibração') : ''}</div>`)
+      + part('<div class="name">Segurar o botão Xbox</div><p class="dim">De dentro de qualquer programa, fecha o jogo aberto e traz o launcher. O controle vibra na hora de soltar: perto de 6 segundos ele se desliga sozinho.</p>',
         seg('segurar', [{ v: '3000', label: '3 segundos' }, { v: '5000', label: '5 segundos' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
+      + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16, 9], 'Alternar entre o jogo e o launcher')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>
+        <p class="dim">No Windows, o botão Xbox também abre a Game Bar. Se ela atrapalhar, desligue o botão nos ajustes dela.</p>${btn('gamebar', 'Ajustes da Game Bar', 'btn quiet')}`)
       + part('<div class="name">Com o launcher fechado</div><p class="dim">Um processo leve inicia com o Windows e abre o launcher quando você segura o botão Xbox.</p>',
         seg('fechado', [{ v: 'on', label: 'Abrir pelo controle' }, { v: 'off', label: 'Não abrir' }], S.pad.always ? 'on' : 'off'))
       + part(`<p>${S.xbox ? `O driver oficial da Microsoft está instalado, versão ${esc(S.xbox)}.` : 'O driver oficial da Microsoft não está instalado. Conecte o controle por cabo e procure nas atualizações opcionais do Windows.'}</p>`,
@@ -240,13 +287,14 @@ const SHEETS = {
 };
 function drawSheet() {
   const d = $('#sheet'), top = d.querySelector('.body')?.scrollTop, [title, body] = SHEETS[sheet]?.(game()) ?? [sheet, settingsSheet(sheet, game())];
-  d.innerHTML = `<nav class="tabs" aria-label="Ajustes">${tabs().map(([id, name]) => `<button data-sheet="${id}" aria-current="${id === sheet}">${ic(id)}${name}</button>`).join('')}</nav>
-  <div class="body"><div class="head"><h2 id="sheetTitle">${title}</h2>${btn('close', 'Fechar', 'btn quiet')}</div>${body}</div>`;
+  d.innerHTML = `<nav class="tabs" aria-label="Ajustes"><div class="bumpers">${key(4)}${key(5)}</div>${tabs().map(([id, name]) => `<button data-sheet="${id}" aria-current="${id === sheet}">${ic(id)}${name}</button>`).join('')}</nav>
+  <div class="body"><div class="head"><h2 id="sheetTitle">${title}</h2>${btn('close', key(1) + 'Fechar', 'btn quiet')}</div>${body}</div>`;
   d.querySelector('.body').scrollTop = top ?? 0;
 }
 const tabs = () => [['perfis', 'Perfis'], ...tags(game())];
+let lastSheet = 'Desempenho'; // o botão X volta para a última ficha aberta
 function openSheet(name) {
-  sheet = name;
+  sheet = lastSheet = name;
   drawSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
   $('#sheet .body').scrollTop = 0;
@@ -292,7 +340,7 @@ const actions = {
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
   remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
   cache: () => act('cache', { on: !S.cache.unlimited }, S.cache.unlimited ? 'Limite padrão do driver de volta.' : 'O driver não apaga mais shaders antigos.'),
-  nvidia: () => act('open', { what: 'nvidia' }), update: () => act('open', { what: 'update' }), xbox: () => act('open', { what: 'xbox' }),
+  nvidia: () => act('open', { what: 'nvidia' }), update: () => act('open', { what: 'update' }), gamebar: () => act('open', { what: 'gamebar' }), xbox: () => act('open', { what: 'xbox' }),
   newProfile: async () => {
     const from = profileOf(game()), copy = { id: crypto.randomUUID(), name: from.name + ' 2', values: { ...from.values } };
     await act('saveProfile', { profile: copy });
@@ -346,7 +394,7 @@ function choose(name, v) {
 // Clicar numa lâmina traz o jogo para a frente; clicar na arte do jogo da frente prepara e abre.
 let ahead; // jogo que estava na frente quando o clique começou
 document.addEventListener('pointerdown', () => ahead = S && game()?.id, true);
-document.addEventListener('focusin', e => { const id = e.target.dataset?.game; if (id) select(id); });
+document.addEventListener('focusin', e => { const id = e.target.dataset?.game; if (id) select(id); if (S) drawHints(); });
 document.addEventListener('click', e => {
   const d = e.target.closest('button')?.dataset;
   if (!d) return;
@@ -404,7 +452,8 @@ document.addEventListener('keydown', e => {
 });
 const press = {
   0: () => document.activeElement?.click(),
-  1: () => modal()?.close(),
+  1: () => modal() ? modal().close() : running() && running() === game() && actions.end(),
+  2: () => modal() || playing() || !game() || openSheet(lastSheet),
   3: () => { if (modal() || S.job.kind === 'copy' || playing() || !game()) return; const i = S.profiles.indexOf(profileOf(game())); choose('perfil', S.profiles[(i + 1) % S.profiles.length].id); },
   4: () => turn(-1), 5: () => turn(1),
   9: () => modal() || $('#page :is([data-act=play], [data-act=back]):enabled')?.click(),
@@ -420,19 +469,22 @@ const held = {};
 function poll(now) {
   requestAnimationFrame(poll);
   const p = pad();
-  if (!!p !== !$('#hints').hidden) {
-    $('#hints').hidden = !p;
-    $('#hints').innerHTML = [['A', 'Escolher'], ['B', 'Voltar'], ['Y', 'Trocar perfil'], ['LB RB', 'Passar jogos'], ['Menu', 'Jogar']].map(([k, t]) => `<span><b data-k="${k}">${k}</b>${t}</span>`).join('');
-    draw();
+  if (!!p === $('#hints').hidden) draw();
+  if (!p) return;
+  for (const el of document.querySelectorAll('[data-b]')) el.classList.toggle('on', !!p.buttons[el.dataset.b]?.pressed);
+  const drawing = $('#pad');
+  if (drawing) {
+    drawing.querySelector('.ls').setAttribute('transform', `translate(${p.axes[0] * 8} ${p.axes[1] * 8})`);
+    drawing.querySelector('.rs').setAttribute('transform', `translate(${p.axes[2] * 8} ${p.axes[3] * 8})`);
+    for (const i of [6, 7]) drawing.querySelector(`.t${i}`).setAttribute('fill-opacity', p.buttons[i].value);
+    const last = p.buttons.findIndex(b => b.pressed);
+    if (last >= 0) $('#lastKey').textContent = BUTTONS[last];
   }
-  if (!p || !document.hasFocus()) return;
-  if (sheet === 'controle') {
-    p.buttons.forEach((b, i) => $(`[data-b="${i}"]`)?.classList.toggle('on', b.pressed));
-    for (const i of [0, 2]) { const el = $(`[data-s="${i}"]`); if (el) el.textContent = `${i ? 'Dir.' : 'Esq.'} ${p.axes[i].toFixed(1)} ${p.axes[i + 1].toFixed(1)}`; }
-  }
-  const [x, y] = p.axes, stick = { 12: y < -.6, 13: y > .6, 14: x < -.6, 15: x > .6 };
+  const [x, y] = p.axes, stick = { 12: y < -.6, 13: y > .6, 14: x < -.6, 15: x > .6 }, down = b => p.buttons[b]?.pressed || stick[b];
+  // com o botão Xbox apertado, os outros são atalhos do sistema; e o que já vinha apertado do jogo não vale aqui
+  if (p.buttons[16]?.pressed || !document.hasFocus()) { for (const b in press) held[b] = down(b) ? Infinity : 0; return; }
   for (const b in press) {
-    if (!(p.buttons[b]?.pressed || stick[b])) { held[b] = 0; continue; }
+    if (!down(b)) { held[b] = 0; continue; }
     if (held[b] && (b < 12 || now < held[b])) continue; // só as direções repetem ao segurar
     held[b] = now + (held[b] ? 110 : 380);
     press[b]();

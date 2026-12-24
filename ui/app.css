@@ -169,13 +169,45 @@ input[type=text]:focus { border-color: var(--cold); }
 progress { display: block; width: 100%; height: 10px; appearance: none; border: 0; }
 progress::-webkit-progress-bar { background: var(--abyss); border-radius: 2px; }
 progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold), var(--hot)); border-radius: 2px; }
-.pad { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
-.pad span { padding: 9px 4px; text-align: center; border-radius: 3px; background: var(--abyss); color: var(--fog); font-variant-numeric: tabular-nums; }
-.pad span.on { background: var(--hot); color: #1c0b00; font-weight: 600; }
+/* ---- controle do Xbox One S: botão preto com a letra colorida; apertado, a cor toma o botão ---- */
+:root { --k: var(--ice); }
+[data-b="0"] { --k: #7ed35a; } [data-b="1"] { --k: #ff5f57; } [data-b="2"] { --k: #4c9dff; } [data-b="3"] { --k: #ffc83d; }
+.key { display: none; height: 26px; flex: none; overflow: visible; }
+.pad .key { display: block; }
+.key .cap { fill: #05070d; stroke: color-mix(in srgb, var(--k) 45%, #05070d); stroke-width: 1.4; }
+.key text { fill: var(--k); font: 700 13.5px/1 var(--display); text-anchor: middle; }
+.key:is([data-b="4"], [data-b="5"]) { height: 19px; }
+.key:is([data-b="4"], [data-b="5"]) text { font-size: 9.5px; }
+.key :is(.line, .x) { fill: none; stroke: var(--k); stroke-width: 1.5; stroke-linecap: round; }
+.key .x { stroke-width: 2.6; }
+.key .arm { fill: var(--k); }
+.key.on { scale: .9; filter: drop-shadow(0 0 7px var(--k)); }
+.key.on .cap { fill: var(--k); }
+.key.on text { fill: #05070d; } .key.on :is(.line, .x) { stroke: #05070d; } .key.on .arm { fill: #05070d; }
+/* o A só aparece no Jogar quando apertar A joga mesmo */
+.play .key { height: 34px; display: none; }
+.pad #games:has(:focus) ~ #page .play:enabled .key, .pad .play:focus .key { display: block; }
+.pad #games:has(:focus) ~ #page .play:enabled .ic, .pad .play:focus .ic { display: none; }
+.btn { display: inline-flex; align-items: center; gap: 9px; }
+.btn .key { height: 22px; }
+.bumpers { display: none; justify-content: space-between; padding: 0 10px 10px; }
+.pad .bumpers { display: flex; }
+#pad { display: block; width: min(460px, 100%); margin-inline: auto; filter: drop-shadow(0 18px 26px #0009); }
+#pad text { font: 700 17px/1 var(--display); text-anchor: middle; }
+#pad .seam { fill: none; stroke: #93a1ba; stroke-width: 1; opacity: .55; }
+#pad .trigger path { fill: #dde4ef; stroke: #8b99b2; } #pad .trigger :is(.t6, .t7) { fill: var(--hot); } #pad :is(.trigger, .bumper) text { font-size: 11px; fill: #5a6780; }
+#pad .bumper path { fill: #eef2f8; stroke: #8b99b2; } #pad .bumper.on path { fill: var(--cold); }
+#pad .well { fill: #b9c4d6; stroke: #94a2ba; } #pad .stick circle { fill: #161c29; stroke: #05070d; } #pad .stick .grip { fill: #222b3d; stroke: #3a465e; stroke-width: 2; } #pad .stick.on .grip { fill: var(--cold); }
+#pad .cross { fill: #161c29; stroke: #05070d; stroke-linejoin: round; } #pad .arm { fill: transparent; } #pad .arm.on { fill: var(--cold); }
+#pad .face circle { fill: #10141d; stroke: #05070d; } #pad .face text { fill: var(--k); } #pad .face.on circle { fill: var(--k); } #pad .face.on text { fill: #05070d; } #pad .face.on { filter: drop-shadow(0 0 8px var(--k)); }
+#pad .guide circle { fill: #10141d; stroke: #8b99b2; stroke-width: 1.5; } #pad .guide path { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; } #pad .guide.on { filter: drop-shadow(0 0 10px #fff); }
+#pad .small circle { fill: #10141d; } #pad .small path { fill: none; stroke: #dfe5ef; stroke-width: 1.2; } #pad .small.on circle { fill: var(--cold); }
+#lastKey { color: var(--cold); font: 600 18px/1 var(--display); }
+.combos { list-style: none; padding: 0; display: grid; gap: 12px; }
+.combos li { display: flex; align-items: center; gap: 14px; } .combos span { display: flex; gap: 6px; min-width: 96px; } .combos .key { display: block; }
 
-#hints { grid-area: 4 / 1; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px 26px; padding: 9px var(--edge) 11px; background: var(--abyss); border-top: 1px solid var(--line); color: var(--fog); font-size: 14px; }
-#hints b { display: inline-block; min-width: 23px; margin-right: 9px; padding: 0 7px; border-radius: 12px; background: var(--lift); color: var(--ice); text-align: center; font: 600 14px/23px var(--display); }
-#hints b[data-k=A] { background: #7ed35a; color: #0c1f04; } #hints b[data-k=B] { background: #ff6d64; color: #2a0502; } #hints b[data-k=Y] { background: #ffc83d; color: #2a1c00; }
+#hints { grid-area: 4 / 1; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 10px var(--edge) 12px; background: var(--abyss); border-top: 1px solid var(--line); color: var(--ice); font-size: 15px; }
+#hints span { display: flex; align-items: center; gap: 9px; }
 #toast { inset: 62px 24px auto auto; max-width: 440px; padding: 13px 20px; border: 0; border-left: 4px solid var(--warn); background: var(--lift); color: var(--ice); box-shadow: 0 12px 40px #000a; }
 #toast.good { border-color: var(--ok); }
 

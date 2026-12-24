@@ -264,6 +264,7 @@ class Main : Form
                 {
                     "nvidia" => NvidiaApp,
                     "update" => "ms-settings:windowsupdate-optionalupdates",
+                    "gamebar" => "ms-settings:gaming-gamebar",
                     "xbox" => "ms-windows-store://pdp/?ProductId=9NBLGGH30XJ3", // Acessórios do Xbox
                     var x => throw new InvalidOperationException("Atalho desconhecido: " + x),
                 }) { UseShellExecute = true })?.Dispose();
