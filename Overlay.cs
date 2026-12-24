@@ -58,6 +58,9 @@ class Layer : Form
     // em camadas, atravessada pelo mouse, fora do Alt+Tab, sem foco e sempre na frente
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8; return p; } }
 
+    /// A tela onde está o jogo. Quando ele fecha, a janela guardada some e o Windows devolve uma tela de tamanho zero.
+    protected static Rectangle ScreenOf(IntPtr window) => Screen.FromHandle(window).Bounds is { Height: > 0 } b ? b : Screen.PrimaryScreen!.Bounds;
+
     /// Fundo escuro com a mesma inclinação das lâminas do launcher.
     protected static void Panel(Graphics g, Size size, float slant, float k)
     {
@@ -152,12 +155,12 @@ class Overlay : Layer
         var s = helper();
         foreach (var ms in s?.Ms ?? []) graph.Enqueue(ms);
         while (graph.Count > 120) graph.Dequeue();
-        var screen = Screen.FromHandle(game() is var h && h != 0 ? h : Handle);
-        using var picture = Render(Cells(s, Stats.Read()), screen.Bounds.Height / 1080f);
-        var gap = screen.Bounds.Height / 90;
+        var screen = ScreenOf(game() is var h && h != 0 ? h : Handle);
+        using var picture = Render(Cells(s, Stats.Read()), screen.Height / 1080f);
+        var gap = screen.Height / 90;
         var at = new Point(
-            corner[1] == 'e' ? screen.Bounds.Left + gap : corner[1] == 'c' ? screen.Bounds.Left + (screen.Bounds.Width - picture.Width) / 2 : screen.Bounds.Right - picture.Width - gap,
-            corner[0] == 't' ? screen.Bounds.Top + gap : screen.Bounds.Bottom - picture.Height - gap);
+            corner[1] == 'e' ? screen.Left + gap : corner[1] == 'c' ? screen.Left + (screen.Width - picture.Width) / 2 : screen.Right - picture.Width - gap,
+            corner[0] == 't' ? screen.Top + gap : screen.Bottom - picture.Height - gap);
         Place(picture, at, hidden || ActiveForm is { } front && front.Handle != game()); // com o launcher na frente, sai do caminho
     }
 
@@ -246,7 +249,7 @@ class HoldRing : Layer
     {
         if (pct == 0) { Hide(); return; }
         if (!Visible) Show();
-        var screen = Screen.FromHandle(over != 0 ? over : Handle).Bounds;
+        var screen = ScreenOf(over != 0 ? over : Handle);
         var k = screen.Height / 1080f;
         using var font = new Font("Bahnschrift SemiBold", 21 * k, GraphicsUnit.Pixel);
         using var probe = Graphics.FromHwnd(0);

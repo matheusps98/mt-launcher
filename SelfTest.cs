@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -89,6 +89,23 @@ static class SelfTest
         Is(Play((y, 500), (y | guide, 5500)).Count == 0, "botão do jogo apertado antes não vira atalho");
         Is(Play((menu, 60), (menu | guide, 5500)) is [(Shortcut.Menu, 0)], "Menu e Xbox juntos valem mesmo se o Menu chegar primeiro");
         Is(Play((guide, 100), (guide | up, 700)).Count(x => x.Does == Shortcut.VolumeUp) is >= 3 and <= 5, "volume repete enquanto segura");
+    }
+
+    /// O jogo fecha entre uma leitura e outra, e a janela guardada deixa de existir.
+    static void ClosedGame()
+    {
+        IntPtr gone;
+        using (var game = new Form()) gone = game.Handle;
+        var broke = "";
+        try
+        {
+            using var ring = new HoldRing();
+            ring.Update(50, "teste", gone);
+            using var stats = new Overlay("linha", "tc", () => null, () => gone);
+            stats.Flip();
+        }
+        catch (ArgumentException e) { broke = " (" + e.Message + ")"; }
+        Is(broke == "", "faixa e aviso aguentam o jogo fechar" + broke);
     }
 
     static void Machine()
