@@ -1,0 +1,38 @@
+<img src="ui/icon.svg" width="96" alt="">
+
+# MT Launcher
+
+Launcher de jogos para Windows que prepara o PC antes de abrir cada jogo. Feito para quem guarda os jogos num HD externo.
+
+**[Baixar o instalador](https://github.com/matheusps98/mt-launcher/releases/latest/download/MT-Launcher-Setup.exe)** (Windows 10 ou 11, 64 bits)
+
+O instalador não tem assinatura digital, então o Windows pode mostrar "O Windows protegeu o computador". Ele é compilado pelo próprio GitHub a partir deste código: veja em [Actions](https://github.com/matheusps98/mt-launcher/actions).
+
+## O que ele faz ao apertar Jogar
+
+- **Perfis:** Mais FPS, Equilibrado e Mais qualidade, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
+- **Pré-carga:** lê parte do jogo do HD para a memória antes de abrir.
+- **Shaders:** avisa quando um driver novo vai forçar a recompilação e pode tirar o limite do cache do driver.
+- **Energia:** troca o plano do Windows durante o jogo e devolve o anterior no fim.
+
+Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada, e funciona inteiro com controle de Xbox, teclado ou mouse.
+
+## Bom saber
+
+- Os ajustes de driver exigem placa NVIDIA. Sem ela, o resto funciona.
+- Jogos de PC compilam os próprios shaders. Nenhum launcher faz isso por eles antes de abrir.
+- DLSS 5 é experimental. Fora das RTX 50, só age se o jogo tiver um mod de DLSS 5 instalado, e o FPS cai bastante.
+- O jogo é aberto direto pelo `.exe`. Jogos online com anti-cheat podem exigir o programa próprio.
+- Capas e fundos vêm da Steam, procurados pelo nome do jogo. O launcher não envia mais nada pela internet.
+- Sua lista e seus perfis ficam em `%LOCALAPPDATA%\MT Launcher` e continuam lá se você desinstalar.
+
+## Compilar
+
+Com o [.NET 10 SDK](https://dotnet.microsoft.com/download):
+
+```powershell
+dotnet run
+dotnet run -- --selftest
+```
+
+Para usar como portátil, crie uma pasta `data` ao lado do `MTLauncher.exe`.

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://art.example">
+<title>MT Launcher</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-perfis" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h2M12 17h8"/><path d="m14.8 3.8-1 6.4h3.4l1-6.4zM7.8 13.8l-1 6.4h3.4l1-6.4z"/></symbol>
+  <symbol id="i-DLSS" viewBox="0 0 24 24"><path d="M3 21v-7h7v7zM3 10V3h18v18h-7"/><path d="m12 12 5-5M12.6 7H17v4.4"/></symbol>
+  <symbol id="i-Imagem" viewBox="0 0 24 24"><path d="M2.5 4h19v12.5h-19zM8 20.5h8M12 16.5v4"/><path d="m9 13 2.2-5.5M13 13l2.2-5.5"/></symbol>
+  <symbol id="i-Desempenho" viewBox="0 0 24 24"><path d="M4.2 18.5a9.5 9.5 0 1 1 15.6 0"/><path d="m11 15.5 5-7M12 3.6v2.6M3 12.4h2.4M18.6 12.4H21"/><circle cx="10.6" cy="16.2" r="1.6"/></symbol>
+  <symbol id="i-Experimental" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.2L4.6 18a2 2 0 0 0 1.7 3h11.4a2 2 0 0 0 1.7-3L14 9.2V3"/><path d="M7.4 14.5h9.2"/></symbol>
+  <symbol id="i-arquivos" viewBox="0 0 24 24"><path d="M5.5 4h13L21.5 14v6h-19v-6zM2.5 14h19"/><path d="M6 17h5M17.5 17h.6"/></symbol>
+  <symbol id="i-shaders" viewBox="0 0 24 24"><path d="M12 2.6 20.5 7.3v9.4L12 21.4l-8.5-4.7V7.3z"/><path d="M12 12v9.4M12 12 3.5 7.3M12 12l8.5-4.7M12 16.5l8.5-4.7"/></symbol>
+  <symbol id="i-controle" viewBox="0 0 24 24"><path d="M7.5 6h9c2.3 0 3.5 1.7 4 4.3l1.1 5.5c.5 2.6-2.3 3.7-3.9 1.9L15.5 15h-7l-2.2 2.7c-1.6 1.8-4.4.7-3.9-1.9l1.1-5.5C4 7.7 5.2 6 7.5 6z"/><path d="M8.5 8.8v3.4M6.8 10.5h3.4M15 9.3h.1M17 11.5h.1"/></symbol>
+  <symbol id="i-jogo" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 8.5h18"/><path d="m10.5 11.3 4.2 2.9-4.2 2.9z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 3.5v17l14-8.5z"/></symbol>
+</svg>
+<div id="art" aria-hidden="true"><img id="last" alt="" hidden><img id="cold" alt="" hidden><img id="hot" alt="" hidden><i id="edge"></i></div>
+<nav id="games" aria-label="Jogos"><div id="track"></div></nav>
+<header id="top"><img src="icon.svg" alt=""><b>MT Launcher</b><span id="count"></span><div class="win">
+  <button data-act="min" tabindex="-1" aria-label="Minimizar"><svg viewBox="0 0 12 12"><path d="M1.5 6h9"/></svg></button>
+  <button data-act="max" tabindex="-1" aria-label="Maximizar"><svg viewBox="0 0 12 12"><path d="M1.5 1.5h9v9h-9z"/></svg></button>
+  <button data-act="quit" tabindex="-1" aria-label="Fechar"><svg viewBox="0 0 12 12"><path d="m1.5 1.5 9 9M10.5 1.5l-9 9"/></svg></button></div></header>
+<main id="page"></main>
+<nav id="dock" aria-label="Ajustes"></nav>
+<footer id="hints" hidden></footer>
+<dialog id="sheet" closedby="any" aria-labelledby="sheetTitle"></dialog>
+<dialog id="ask"><p></p><div class="row"><button value="yes" class="btn"></button><button value="no" class="btn quiet">Voltar</button></div></dialog>
+<div id="toast" role="status" aria-live="polite" popover="manual"></div>
+<script src="app.js"></script>
+</body>
+</html>

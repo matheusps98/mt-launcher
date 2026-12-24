@@ -1,0 +1,235 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Contains("--selftest")) return SelfTest.Run();
+        using var single = new Mutex(true, "MT Launcher", out var first);
+        if (!first) return 0;
+        ApplicationConfiguration.Initialize();
+        Application.SetColorMode(SystemColorMode.Dark); // barra de título escura
+        Application.Run(new Main());
+        return 0;
+    }
+}
+
+class Main : Form
+{
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    const string Origin = "https://launcher.example/";
+
+    readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(6, 10, 19) };
+    readonly Library lib = new();
+    CancellationTokenSource? job; // uma tarefa por vez: copiar e jogar disputariam o mesmo HD
+    string jobKind = "", jobGame = "";
+    long lastProgress;
+    FormWindowState before;
+
+    public Main()
+    {
+        Text = "MT Launcher";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        BackColor = web.DefaultBackgroundColor;
+        ClientSize = LogicalToDeviceUnits(new Size(1280, 800));
+        MinimumSize = LogicalToDeviceUnits(new Size(900, 620));
+        StartPosition = FormStartPosition.CenterScreen;
+        Controls.Add(web);
+        Load += async (_, _) =>
+        {
+            try { await Start(); }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                MessageBox.Show("Instale o Microsoft Edge WebView2 Runtime para abrir o MT Launcher.", Text);
+                Close();
+            }
+        };
+        FormClosing += (_, _) => { if (jobKind != "play") job?.Cancel(); };
+    }
+
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    protected override void WndProc(ref Message m)
+    {
+        const int DeviceChange = 0x219, Arrived = 0x8000, Removed = 0x8004, CalcSize = 0x83;
+        // A barra de título é desenhada na página. Tirar só o topo mantém sombra, bordas e encaixe do Windows.
+        if (m.Msg == CalcSize && m.WParam != 0)
+        {
+            var top = Marshal.ReadInt32(m.LParam, 4);
+            base.WndProc(ref m);
+            var hidden = IsZoomed(Handle) ? GetSystemMetricsForDpi(33, (uint)DeviceDpi) + GetSystemMetricsForDpi(92, (uint)DeviceDpi) : 0; // maximizada, a borda sai da tela
+            Marshal.WriteInt32(m.LParam, 4, top + hidden);
+            return;
+        }
+        // O Windows avisa quando um disco entra ou sai: conectar o HD libera os jogos sem reabrir o launcher.
+        if (m.Msg == DeviceChange && m.WParam is Arrived or Removed) BeginInvoke(() => Post(new { ev = "drives" }));
+        base.WndProc(ref m);
+    }
+
+    async Task Start()
+    {
+        await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Library.Data, "webview")));
+        var core = web.CoreWebView2;
+        core.SetVirtualHostNameToFolderMapping("launcher.example", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
+        core.SetVirtualHostNameToFolderMapping("art.example", Library.ArtDir, CoreWebView2HostResourceAccessKind.DenyCors);
+        core.Settings.IsNonClientRegionSupportEnabled = true; // arrastar a janela pela barra desenhada
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        // A página fala com o driver e com o disco, então só o conteúdo local pode carregar.
+        core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin);
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.WebMessageReceived += async (_, e) =>
+        {
+            var m = JsonDocument.Parse(e.WebMessageAsJson).RootElement;
+            await Task.Yield(); // diálogos não podem abrir de dentro do evento do WebView2
+            var id = m.GetProperty("id").GetInt32();
+            try { Post(new { id, data = await Dispatch(m.GetProperty("m").GetString()!, m.GetProperty("a")) }); }
+            catch (OperationCanceledException) { Post(new { id, error = "Cancelado" }); }
+            catch (Exception x) when (x is InvalidOperationException or IOException or UnauthorizedAccessException or DllNotFoundException) { Post(new { id, error = x.Message }); }
+        };
+        core.Navigate(Origin + "index.html");
+    }
+
+    void Post(object o) { if (!IsDisposed && web.CoreWebView2 is { } c) c.PostWebMessageAsJson(JsonSerializer.Serialize(o, Json)); }
+
+    void Report(string step, string state, string text, double? pct = null)
+    {
+        if (pct is > 0 and < 1)
+        {
+            if (Environment.TickCount64 - lastProgress < 150) return;
+            lastProgress = Environment.TickCount64;
+        }
+        var game = jobGame; // o aviso final só é entregue depois que a tarefa já saiu de jobGame
+        if (IsHandleCreated) BeginInvoke(() => Post(new { ev = "step", game, step, state, text, pct }));
+    }
+
+    void Copying(long done, long total, double bps) =>
+        Report("files", "run", $"{done / 1e9:0.0} de {total / 1e9:0.0} GB, {bps / 1e6:0} MB/s, faltam {TimeSpan.FromSeconds((total - done) / Math.Max(bps, 1)):h\\:mm\\:ss}", total == 0 ? 1 : (double)done / total);
+
+    async Task<object?> Run(string kind, Game g, Func<CancellationToken, Task> work)
+    {
+        if (job != null) throw new InvalidOperationException("Espere a tarefa atual terminar.");
+        using var cts = job = new();
+        (jobKind, jobGame) = (kind, g.Id);
+        try { await work(cts.Token); }
+        finally { job = null; jobKind = jobGame = ""; }
+        return await State();
+    }
+
+    async Task<object?> Dispatch(string method, JsonElement a)
+    {
+        string Str(string k) => a.GetProperty(k).GetString()!;
+        Game G() => lib.Find(Str("game"));
+        void Idle() { if (job != null) throw new InvalidOperationException("Espere a tarefa atual terminar."); }
+
+        switch (method)
+        {
+            case "state": break;
+            case "add":
+                if (PickFolder("Escolha a pasta onde ficam seus jogos") is { } folder && await lib.Add(folder) == 0)
+                    throw new InvalidOperationException("Não achei jogos novos nessa pasta.");
+                break;
+            case "relocate":
+                Idle();
+                if (PickFolder("Escolha a pasta deste jogo") is { } to) await lib.Relocate(G(), to);
+                break;
+            case "exe":
+                Idle();
+                using (var d = new OpenFileDialog { Filter = "Executável|*.exe", InitialDirectory = Path.GetDirectoryName(lib.ExePath(G())) })
+                    if (d.ShowDialog(this) == DialogResult.OK) lib.SetExe(G(), d.FileName);
+                break;
+            case "rename": if (Str("name").Trim() is { Length: > 0 } n && n != G().Name) { G().Name = n; lib.Art.Forget(G().Id); lib.Save(); } break;
+            case "remove": Idle(); lib.Remove(G()); break;
+            case "useProfile": G().ProfileId = Str("profile"); lib.Save(); break;
+            case "saveProfile":
+                var p = a.GetProperty("profile").Deserialize<Profile>(Json)!;
+                var at = lib.C.Profiles.FindIndex(x => x.Id == p.Id);
+                if (at < 0) lib.C.Profiles.Add(p); else lib.C.Profiles[at] = p;
+                lib.Save();
+                break;
+            case "deleteProfile":
+                if (lib.C.Profiles.Count == 1) throw new InvalidOperationException("Mantenha pelo menos um perfil.");
+                lib.C.Profiles.RemoveAll(x => x.Id == Str("profile"));
+                lib.Save();
+                break;
+            case "cache": Library.SetCacheUnlimited(a.GetProperty("on").GetBoolean()); break;
+            case "icon": return await Task.Run(() => lib.IconOf(G()));
+            case "art": return await lib.Art.Get(G(), Str("kind"));
+            case "toSsd": return await Run("copy", G(), ct => lib.CopyToSsd(G(), Copying, ct));
+            case "dropSsd": return await Run("copy", G(), ct => lib.DropSsd(G(), Copying, ct));
+            case "play":
+                return await Run("play", G(), async ct =>
+                {
+                    await lib.Play(G(), (step, state, text, pct) =>
+                    {
+                        Report(step, state, text, pct);
+                        if (state == "live") BeginInvoke(() => Playing(true));
+                    }, ct);
+                    Playing(false);
+                });
+            case "cancel": job?.Cancel(); return null;
+            case "window":
+                if (Str("what") == "quit") Close();
+                else WindowState = Str("what") == "min" ? FormWindowState.Minimized : WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+                return null;
+            case "open":
+                Process.Start(new ProcessStartInfo(Str("what") switch
+                {
+                    "nvidia" => NvidiaApp,
+                    "update" => "ms-settings:windowsupdate-optionalupdates",
+                    "xbox" => "ms-windows-store://pdp/?ProductId=9NBLGGH30XJ3", // Acessórios do Xbox
+                    var x => throw new InvalidOperationException("Atalho desconhecido: " + x),
+                }) { UseShellExecute = true })?.Dispose();
+                return null;
+            default: throw new InvalidOperationException("Comando desconhecido: " + method);
+        }
+        return await State();
+    }
+
+    static readonly string NvidiaApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe");
+
+    /// Durante o jogo o launcher some da frente e devolve memória ao sistema.
+    void Playing(bool on)
+    {
+        if (on) before = WindowState;
+        WindowState = on ? FormWindowState.Minimized : before;
+        web.CoreWebView2.MemoryUsageTargetLevel = on ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+        if (!on) Activate();
+    }
+
+    string? PickFolder(string title)
+    {
+        using var d = new FolderBrowserDialog { Description = title, UseDescriptionForTitle = true };
+        return d.ShowDialog(this) == DialogResult.OK ? d.SelectedPath : null;
+    }
+
+    async Task<object> State()
+    {
+        var games = lib.C.Games.Select(g => (g, exe: lib.ExePath(g))).ToList();
+        // Um HD parado pode levar segundos para responder, então nada disso roda na janela.
+        var (seen, cache, unlimited, xbox, free) = await Task.Run(() => (
+            games.Select(x => (Found: File.Exists(x.exe), Drive: Drive(x.g.Root))).ToList(),
+            Library.ShaderCache(), lib.GpuName != "" && Library.CacheUnlimited(), Library.XboxDriver(),
+            new DriveInfo(Path.GetPathRoot(lib.C.SsdRoot)!).AvailableFreeSpace));
+        return new
+        {
+            gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
+            settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
+            nvidiaApp = File.Exists(NvidiaApp), job = new { kind = jobKind, game = jobGame },
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
+        };
+    }
+
+    static string Drive(string root)
+    {
+        var d = new DriveInfo(Path.GetPathRoot(root)!);
+        return d.IsReady ? d.VolumeLabel == "" ? $"Disco {d.Name[..2]}" : $"{d.VolumeLabel} ({d.Name[..2]})" : $"{d.Name[..2]} desconectado";
+    }
+}

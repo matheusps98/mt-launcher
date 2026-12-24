@@ -1,0 +1,414 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const gb = b => (b / 2 ** 30).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB';
+
+// ---- conversa com o programa ----
+let seq = 0;
+const waiting = new Map();
+const call = (m, a = {}) => new Promise((ok, no) => {
+  waiting.set(++seq, { ok, no });
+  chrome.webview.postMessage({ id: seq, m, a });
+});
+chrome.webview.addEventListener('message', ({ data }) => {
+  if (data.ev === 'step') return onStep(data);
+  if (data.ev === 'drives') return S && !S.job.kind && refresh();
+  const w = waiting.get(data.id);
+  waiting.delete(data.id);
+  data.error ? w.no(Error(data.error)) : w.ok(data.data);
+});
+
+let S, gameId = localStorage.game, sheet = '', live = {}; // live = etapas em andamento, por jogo
+const shown = el => el.checkVisibility({ visibilityProperty: true });
+const game = () => S.games.find(g => g.id === gameId) ?? S.games[0];
+const profileOf = g => S.profiles.find(p => p.id === g.profileId) ?? S.profiles[0];
+const value = (p, key) => p.values[key] ?? S.settings.find(s => s.key === key).options[0].v;
+const label = (p, key) => S.settings.find(s => s.key === key).options.find(o => o.v === value(p, key))?.label ?? '';
+const newDriver = g => g.lastDriver && g.lastDriver !== S.gpu.driver;
+const playing = () => S.job.kind === 'play';
+
+let toastTimer;
+function toast(text, good) {
+  const t = $('#toast');
+  t.togglePopover(false);
+  t.togglePopover(true); // reabrir põe o aviso na frente de um modal
+  t.className = good ? 'good' : '';
+  t.textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.togglePopover(false), 7000);
+}
+async function act(m, a, done) {
+  try {
+    const r = await call(m, a);
+    if (r) S = r;
+    if (done) toast(done, true);
+  } catch (e) { if (e.message !== 'Cancelado') toast(e.message); S = await call('state'); }
+  draw();
+}
+async function refresh() { S = await call('state'); draw(); }
+function ask(text, yes) {
+  const d = $('#ask');
+  d.querySelector('p').textContent = text;
+  d.querySelector('[value=yes]').textContent = yes;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise(r => d.onclose = () => r(d.returnValue === 'yes'));
+}
+$('#ask').onclick = e => e.target.value && $('#ask').close(e.target.value);
+
+// ---- artes: pedidas uma vez por jogo ----
+const art = {};
+let soon;
+function want(g, key, make) {
+  const a = art[g.id] ??= {};
+  if (!(key in a)) {
+    a[key] = null;
+    // várias artes chegam juntas: um redesenho serve para todas
+    make().catch(() => null).then(r => { if (art[g.id] === a) { a[key] = r || false; clearTimeout(soon); soon = setTimeout(draw, 30); } }); // null: buscando; false: não tem
+  }
+  return a[key];
+}
+async function picture(g, kind) {
+  const src = await call('art', { game: g.id, kind });
+  if (src) await Object.assign(new Image(), { src }).decode();
+  return src;
+}
+const cover = g => want(g, 'cover', () => picture(g, 'cover'));
+const hero = g => want(g, 'hero', () => picture(g, 'hero'));
+const logo = g => want(g, 'logo', () => picture(g, 'logo'));
+const icon = g => want(g, 'icon', () => call('icon', { game: g.id }));
+
+// ---- tela ----
+const btn = (act, text, cls = 'btn', extra = '') => `<button data-act="${act}" class="${cls}" ${extra}>${text}</button>`;
+const seg = (name, options, current, off) => `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${options.map(o =>
+  `<button role="radio" data-seg="${esc(name)}" data-v="${esc(o.v)}" aria-checked="${o.v === current}" ${off ? 'disabled' : ''}>${esc(o.label)}</button>`).join('')}</div>`;
+const profiles = (g, off) => seg('perfil', S.profiles.map(x => ({ v: x.id, label: x.name })), profileOf(g).id, off);
+
+function draw() {
+  // redesenhar não pode tirar o foco de quem está no controle ou no teclado
+  const f = document.activeElement, key = f?.dataset && JSON.stringify(f.dataset), focusVisible = f?.matches(':focus-visible');
+  const g = game(), mine = playing() && S.job.game === g?.id;
+  document.body.classList.toggle('playing', mine);
+  drawArt(g, mine);
+  $('#page').innerHTML = !g ? empty() : (logo(g) ? `<h1><img src="${logo(g)}" alt="${esc(g.name)}" decoding="sync"></h1>` : `<h1>${esc(g.name)}</h1>`) + (mine ? preparing(g) : front(g));
+  if (!mine) {
+    drawGames(g);
+    $('#dock').innerHTML = !g ? '' : tags(g).map(([id, name, text, warn]) => `<button class="cell${warn ? ' warn' : ''}" data-sheet="${id}">${ic(id)}<small>${name}</small><b>${esc(text)}</b></button>`).join('');
+  }
+  if (sheet && !f?.matches('#sheet input')) drawSheet(); // não apaga o que está sendo digitado
+  const now = document.activeElement;
+  if (now === document.body || !shown(now)) ([...(modal() ?? document).querySelectorAll('button:enabled')].find(b => JSON.stringify(b.dataset) === key && shown(b)) ?? target())?.focus({ preventScroll: true, focusVisible });
+}
+
+const empty = () => `<h1>Adicione seus jogos</h1><p>Conecte o HD externo e escolha a pasta onde os jogos ficam. Cada subpasta vira um jogo.</p><div class="launch">${btn('add', 'Escolher pasta', 'play')}</div>`;
+
+const ic = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+function front(g) {
+  const busy = S.job.kind !== '', warns = Object.values(live[g.id] ?? {}).filter(s => s.state === 'warn').map(s => s.text);
+  if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Arquivos.`);
+  return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
+  <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
+    <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button></div></div></div>`;
+}
+
+const copying = g => S.job.kind === 'copy' && S.job.game === g.id;
+const copied = g => `Copiando ${Math.floor((live[g.id]?.files?.pct ?? 0) * 100)}%`;
+function tags(g) {
+  const p = profileOf(g), on = S.settings.filter(s => s.group === 'Experimental' && value(p, s.key) === 'on' && S.gpu.gen >= s.minGen).map(s => s.label.replace(/ \(.*| mais nova/, ''));
+  return [
+    ['DLSS', 'DLSS', S.gpu.gen < 20 ? 'Indisponível' : label(p, 'dlss')],
+    ['Imagem', 'Imagem', value(p, 'fps') === '0' ? 'FPS sem limite' : label(p, 'fps') + ' FPS'],
+    ['Desempenho', 'Desempenho', value(p, 'ram') === '0' ? 'Sem pré-carga' : label(p, 'ram') + ' na RAM'],
+    ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
+    ['arquivos', 'Arquivos', copying(g) ? copied(g) : !g.found ? 'Não achei' : g.ssd === 'pronta' ? 'No SSD' : g.drive, !g.found],
+    ['shaders', 'Shaders', newDriver(g) ? 'Vão recompilar' : gb(S.cache.bytes), newDriver(g)],
+    ['controle', 'Controle', pad() ? 'Conectado' : 'Desligado'],
+    ['jogo', 'Este jogo', g.exe.split('\\').pop()],
+  ];
+}
+
+// etapas do preparo e até onde cada uma devolve a cor à arte
+const STEPS = [['files', 'Arquivos', .05], ['driver', 'Placa de vídeo', .12], ['shaders', 'Shaders', .18], ['ram', 'Memória', .92], ['start', 'Jogo', 1]];
+function preparing(g) {
+  const l = live[g.id] ?? {};
+  return `<ol class="steps">${STEPS.map(([id, name]) => `<li ${l[id] ? `data-state="${l[id].state}"` : ''}><b>${name}</b><span data-live="${id}">${esc(l[id]?.text ?? '')}</span></li>`).join('')}</ol>
+  <div class="launch">${l.ram?.state === 'run' ? btn('cancel', 'Pular e abrir', 'play') : btn('', l.start?.state === 'live' ? 'Jogando' : 'Preparando', 'play', 'disabled')}</div>`;
+}
+function painted(g) {
+  let from = 0;
+  for (const [id, , to] of STEPS) {
+    const l = live[g.id]?.[id];
+    if (!l) break;
+    if (l.state === 'run') return from + (to - from) * (l.pct ?? 0);
+    from = to;
+  }
+  return from;
+}
+function drawArt(g, mine) {
+  const h = g && (still === g.id ? hero(g) : art[g.id]?.hero), hot = $('#hot');
+  $('#art').style.setProperty('--p', mine ? 34 + painted(g) * 78 : 115);
+  if (mine && h) $('#cold').src = h;
+  if (g && h == null) return; // ainda buscando: a arte anterior fica até a nova chegar
+  $('#cold').hidden = !h;
+  if ((h || null) === (hot.on ?? null)) return;
+  // o jogo novo entra por um corte inclinado, vindo do lado das lâminas
+  $('#last').hidden = !hot.on || !h;
+  if (hot.on) $('#last').src = hot.on;
+  hot.hidden = !h;
+  if (h) hot.src = h;
+  hot.on = h || null;
+  if (h && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const cut = x => `polygon(calc(${x}vw + 7.92vh) 0, 130% 0, 130% 100%, calc(${x}vw - 7.92vh) 100%)`;
+    hot.animate([{ clipPath: cut(100) }, { clipPath: cut(-10) }], { duration: 480, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+}
+
+// As lâminas não são recriadas a cada redesenho: é isso que deixa a passagem entre jogos animada.
+function drawGames(g) {
+  const track = $('#track');
+  $('#games').hidden = !g;
+  $('#count').textContent = S.games.length > 1 ? `${S.games.indexOf(g) + 1} de ${S.games.length}` : '';
+  const blades = S.games.map(x => {
+    let b = track.querySelector(`[data-game="${x.id}"]`);
+    if (!b) { b = document.createElement('button'); b.className = 'blade'; b.dataset.game = x.id; }
+    const c = cover(x), l = logo(x), i = !c && icon(x), mark = !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
+    const html = (c ? `<img class="pic" src="${c}" alt="">` : '') + `<span class="foot">${i ? `<img class="app" src="${i}" alt="">` : ''}${l ? `<img src="${l}" alt="">` : esc(x.name)}${mark ? `<span class="mark${x.found ? ' good' : ''}">${mark}</span>` : ''}</span>`;
+    if (b.html !== html) b.innerHTML = b.html = html;
+    b.classList.toggle('off', !x.found);
+    b.ariaCurrent = x === g;
+    b.ariaLabel = [x === g ? `Jogar ${x.name}` : x.name, mark].filter(Boolean).join(', ');
+    return b;
+  });
+  let add = track.querySelector('[data-act=add]');
+  if (!add) { add = document.createElement('button'); add.className = 'blade add'; add.dataset.act = 'add'; add.innerHTML = '<span class="foot"><i></i>Adicionar jogos</span>'; }
+  blades.push(add);
+  if (blades.length !== track.children.length || blades.some((b, i) => b !== track.children[i])) track.replaceChildren(...blades);
+  track.style.setProperty('--i', S.games.indexOf(g));
+  track.style.setProperty('--rest', S.games.length - S.games.indexOf(g));
+}
+
+// ---- modais ----
+const part = (...html) => `<div class="part">${html.join('')}</div>`;
+const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Exibir', 'Menu', 'L3', 'R3', 'Cima', 'Baixo', 'Esquerda', 'Direita', 'Xbox'];
+const pad = () => navigator.getGamepads().find(p => p?.connected);
+
+function settingsSheet(group, g) {
+  const p = profileOf(g);
+  return `<p class="dim">Perfil ${esc(p.name)}. Vale para todos os jogos que usam este perfil, na próxima vez que você apertar Jogar.</p>
+  ${S.gpu.name ? '' : '<p class="locked">Sem placa NVIDIA, os ajustes de driver não valem aqui.</p>'}
+  ${S.settings.filter(s => s.group === group).map(s => {
+    const off = S.gpu.gen < s.minGen;
+    return `<div class="set"><div class="name">${esc(s.label)}</div><p class="dim">${esc(s.help)}</p>${seg(s.key, s.options, off ? s.options[0].v : value(p, s.key), off)}
+      ${off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', '') || 'outra marca')}.</p>` : ''}</div>`;
+  }).join('')}`;
+}
+const SHEETS = {
+  perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
+    + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)],
+  arquivos: g => {
+    const busy = S.job.kind !== '';
+    return ['Arquivos', part(`<p>${!g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
+      + (g.system && !g.ssd ? '' : part(copying(g)
+        ? `<p data-live="files">${esc(live[g.id]?.files?.text ?? 'Listando os arquivos')}</p><progress max="1" value="${live[g.id]?.files?.pct ?? 0}"></progress>${btn('cancel', 'Parar cópia')}`
+        : `<p>${g.ssd === 'pronta' ? 'O jogo abre da cópia no SSD.' : g.ssd ? 'A cópia no SSD está incompleta, então o jogo ainda abre do HD.' : 'Copiado para o SSD, o jogo carrega bem mais rápido.'} Livre no SSD: ${gb(S.ssdFree)}.</p>
+          <div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', g.ssd ? 'Continuar cópia' : 'Copiar para o SSD', 'btn', busy || !g.found ? 'disabled' : '')}${g.ssd ? btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '') : ''}</div>`))];
+  },
+  shaders: g => ['Shaders', part(`<p>${newDriver(g) ? 'O driver de vídeo mudou desde a última vez, então o jogo vai recompilar os shaders ao abrir. ' : ''}O driver guarda ${gb(S.cache.bytes)} de shaders prontos, ${S.cache.unlimited ? 'sem limite de tamanho.' : 'e apaga os antigos quando enche.'}</p>`,
+    '<p class="dim">Quem compila é o jogo ou o driver. Sem limite, nada precisa ser compilado de novo por falta de espaço.</p>',
+    S.gpu.name ? `<div class="row">${btn('cache', S.cache.unlimited ? 'Voltar ao limite' : 'Tirar o limite')}${S.nvidiaApp ? btn('nvidia', 'Abrir NVIDIA App', 'btn quiet') : ''}</div>` : '')],
+  controle: () => {
+    const p = pad();
+    return ['Controle', part(`<p>${p ? `${esc(p.id)}. Aperte os botões para testar.` : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'}</p>`,
+      p ? `<div class="pad">${p.buttons.map((_, i) => `<span data-b="${i}">${BUTTONS[i] ?? i}</span>`).join('')}<span data-s="0">Esq.</span><span data-s="2">Dir.</span></div>${btn('rumble', 'Testar vibração')}` : '')
+      + part(`<p>${S.xbox ? `O driver oficial da Microsoft está instalado, versão ${esc(S.xbox)}.` : 'O driver oficial da Microsoft não está instalado. Conecte o controle por cabo e procure nas atualizações opcionais do Windows.'}</p>`,
+        `<div class="row">${btn('update', 'Procurar no Windows Update')}${btn('xbox', 'Abrir Acessórios do Xbox', 'btn quiet')}</div>`)];
+  },
+  jogo: g => {
+    const off = S.job.kind ? 'disabled' : '';
+    return ['Este jogo', part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
+      + part(`<p>Abre ${esc(g.exe)}</p>`, `<div class="row">${btn('exe', 'Trocar executável', 'btn', off)}${btn('remove', 'Tirar da lista', 'btn quiet', off)}</div>`)];
+  },
+};
+function drawSheet() {
+  const d = $('#sheet'), top = d.querySelector('.body')?.scrollTop, [title, body] = SHEETS[sheet]?.(game()) ?? [sheet, settingsSheet(sheet, game())];
+  d.innerHTML = `<nav class="tabs" aria-label="Ajustes">${tabs().map(([id, name]) => `<button data-sheet="${id}" aria-current="${id === sheet}">${ic(id)}${name}</button>`).join('')}</nav>
+  <div class="body"><div class="head"><h2 id="sheetTitle">${title}</h2>${btn('close', 'Fechar', 'btn quiet')}</div>${body}</div>`;
+  d.querySelector('.body').scrollTop = top ?? 0;
+}
+const tabs = () => [['perfis', 'Perfis'], ...tags(game())];
+function openSheet(name) {
+  sheet = name;
+  drawSheet();
+  if (!$('#sheet').open) $('#sheet').showModal();
+  $('#sheet .body').scrollTop = 0;
+  target()?.focus({ preventScroll: true });
+}
+$('#sheet').onclose = () => {
+  const from = sheet;
+  sheet = '';
+  ($(`:is(#page, #dock) [data-sheet="${from}"]`) ?? target())?.focus({ preventScroll: true }); // a ficha que abriu o modal pode ter sido redesenhada
+};
+
+function onStep({ game: id, step, state, text, pct }) {
+  const before = live[id]?.[step];
+  (live[id] ??= {})[step] = { state, text, pct };
+  if (before?.state !== state || pct == null) return draw();
+  // durante o progresso só troca texto, barra e cor da arte; redesenhar tudo a cada aviso perderia cliques
+  const g = game();
+  if (id !== g?.id) return;
+  document.querySelectorAll(`[data-live="${step}"]`).forEach(e => e.textContent = text);
+  if ($('#sheet progress')) $('#sheet progress').value = pct;
+  if (playing()) drawArt(g, true);
+  else if ($('#dock [data-sheet=arquivos] b')) $('#dock [data-sheet=arquivos] b').textContent = copied(g);
+}
+
+// ---- ações ----
+const actions = {
+  add: () => act('add', {}),
+  play: () => work('play'),
+  toSsd: () => work('toSsd', 'Cópia pronta. O jogo agora abre do SSD.'),
+  dropSsd: async () => await ask('Os saves e arquivos novos voltam para o HD e depois a cópia no SSD é apagada.', 'Apagar do SSD') && work('dropSsd', 'Cópia apagada do SSD.'),
+  cancel: () => call('cancel'),
+  close: () => $('#sheet').close(),
+  min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
+  relocate: () => act('relocate', { game: game().id }),
+  exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
+  remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
+  cache: () => act('cache', { on: !S.cache.unlimited }, S.cache.unlimited ? 'Limite padrão do driver de volta.' : 'O driver não apaga mais shaders antigos.'),
+  nvidia: () => act('open', { what: 'nvidia' }), update: () => act('open', { what: 'update' }), xbox: () => act('open', { what: 'xbox' }),
+  newProfile: async () => {
+    const from = profileOf(game()), copy = { id: crypto.randomUUID(), name: from.name + ' 2', values: { ...from.values } };
+    await act('saveProfile', { profile: copy });
+    act('useProfile', { game: game().id, profile: copy.id });
+  },
+  deleteProfile: async () => { const p = profileOf(game()); if (await ask(`Apagar o perfil ${p.name}? Os jogos dele passam para ${S.profiles.find(x => x !== p).name}.`, 'Apagar perfil')) act('deleteProfile', { profile: p.id }); },
+  rumble: () => pad()?.vibrationActuator?.playEffect('dual-rumble', { duration: 500, strongMagnitude: .8, weakMagnitude: .8 }),
+};
+async function work(m, done) {
+  const id = game().id;
+  live[id] = {};
+  S.job = { kind: m === 'play' ? 'play' : 'copy', game: id };
+  if (m === 'play' && sheet) $('#sheet').close();
+  draw();
+  await act(m, { game: id }, done);
+  // o resultado da última partida fica visível só se algo precisa de atenção
+  if (!Object.values(live[id]).some(s => s.state === 'warn')) live[id] = {};
+  draw();
+}
+let still, stillTimer; // jogo em que a passagem parou: só ele carrega o fundo grande
+function select(id) {
+  if (id === game()?.id || playing()) return;
+  gameId = localStorage.game = id;
+  clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => { still = game()?.id; draw(); }, 140);
+  draw();
+}
+function pass(step) {
+  const next = S.games[S.games.indexOf(game()) + step];
+  if (!next || playing()) return;
+  select(next.id);
+  if (document.activeElement.closest('#track')) $(`[data-game="${next.id}"]`).focus({ preventScroll: true });
+}
+function choose(name, v) {
+  if (name === 'perfil') { live[game().id] = {}; return act('useProfile', { game: game().id, profile: v }); }
+  const p = profileOf(game());
+  p.values[name] = v;
+  act('saveProfile', { profile: p });
+}
+
+// Clicar numa lâmina traz o jogo para a frente; clicar na arte do jogo da frente prepara e abre.
+let ahead; // jogo que estava na frente quando o clique começou
+document.addEventListener('pointerdown', () => ahead = S && game()?.id, true);
+document.addEventListener('focusin', e => { const id = e.target.dataset?.game; if (id) select(id); });
+document.addEventListener('click', e => {
+  const d = e.target.closest('button')?.dataset;
+  if (!d) return;
+  if (d.game) {
+    select(d.game);
+    if (e.detail && ahead !== d.game) return;
+    if (S.job.kind) toast('Espere a cópia terminar.');
+    else game().found ? actions.play() : openSheet('arquivos');
+  }
+  else if (d.sheet) openSheet(d.sheet);
+  else if (d.seg) choose(d.seg, d.v);
+  else actions[d.act]?.();
+});
+document.addEventListener('change', e => {
+  const text = e.target.value?.trim();
+  if (!text) return;
+  e.target.blur();
+  if (e.target.id === 'name') { const { icon } = art[game().id] ?? {}; art[game().id] = icon ? { icon } : {}; act('rename', { game: game().id, name: text }); }
+  if (e.target.id === 'profileName') { const p = profileOf(game()); p.name = text; act('saveProfile', { profile: p }); }
+});
+let wheelAt = 0;
+$('#games').addEventListener('wheel', e => {
+  if (e.timeStamp < wheelAt) return;
+  wheelAt = e.timeStamp + 140;
+  pass(Math.sign(e.deltaY || e.deltaX));
+}, { passive: true });
+addEventListener('resize', () => S && draw());
+
+// ---- teclado e controle: o foco anda para o botão mais próximo na direção apertada ----
+const modal = () => $('#ask[open]') ?? $('#sheet[open]');
+const target = () => modal() ? modal().querySelector('.body [aria-checked=true]:enabled, .part button:enabled, [value=yes]') ?? modal().querySelector('button') : playing() ? $('.play:enabled') : $('.blade[aria-current=true]') ?? $('.play:enabled');
+function move(dx, dy) {
+  const from = document.activeElement, all = [...(modal() ?? document).querySelectorAll('button:enabled:not([tabindex="-1"])')].filter(shown);
+  if (!all.includes(from)) return target()?.focus();
+  if (dy > 0 && from.closest('#track') && $('.play:enabled')) return $('.play').focus({ preventScroll: true });
+  if (dx && from.closest('#track')) return (dx > 0 ? from.nextElementSibling : from.previousElementSibling)?.focus({ preventScroll: true });
+  const a = from.getBoundingClientRect(), mid = r => [(r.left + r.right) / 2, (r.top + r.bottom) / 2], [x, y] = mid(a);
+  let best, score = Infinity;
+  for (const b of all) {
+    const r = b.getBoundingClientRect(), [bx, by] = mid(r), along = (bx - x) * dx + (by - y) * dy;
+    const gap = dy ? Math.max(0, r.left - a.right, a.left - r.right) : Math.max(0, r.top - a.bottom, a.top - r.bottom);
+    if (b === from || along < 4 || (dx && gap) || (from.closest('#track') && b.closest('#track'))) continue;
+    const s = along + (dy ? gap * .3 + Math.abs(bx - x) * .05 : 0);
+    if (s < score) [best, score] = [b, s];
+  }
+  if (best?.closest('#track')) { const now = $('.blade[aria-current=true]'); best = dx > 0 ? now.nextElementSibling : now; }
+  best?.focus({ preventScroll: !modal() });
+}
+const ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+document.addEventListener('keydown', e => {
+  if (!ARROWS[e.key] || !S || e.target.matches('input')) return;
+  e.preventDefault();
+  move(...ARROWS[e.key]);
+});
+const press = {
+  0: () => document.activeElement?.click(),
+  1: () => modal()?.close(),
+  3: () => { if (modal() || S.job.kind || !game()) return; const i = S.profiles.indexOf(profileOf(game())); choose('perfil', S.profiles[(i + 1) % S.profiles.length].id); },
+  4: () => turn(-1), 5: () => turn(1),
+  9: () => modal() || $('[data-act=play]:enabled')?.click(),
+  12: () => move(0, -1), 13: () => move(0, 1), 14: () => move(-1, 0), 15: () => move(1, 0),
+};
+// LB e RB passam jogos; com os ajustes abertos, passam de seção
+function turn(step) {
+  if (!modal()) return pass(step);
+  const all = tabs().map(([id]) => id), next = all[all.indexOf(sheet) + step];
+  if (next && !$('#ask').open) openSheet(next);
+}
+const held = {};
+function poll(now) {
+  requestAnimationFrame(poll);
+  const p = pad();
+  if (!!p !== !$('#hints').hidden) {
+    $('#hints').hidden = !p;
+    $('#hints').innerHTML = [['A', 'Escolher'], ['B', 'Voltar'], ['Y', 'Trocar perfil'], ['LB RB', 'Passar jogos'], ['Menu', 'Jogar']].map(([k, t]) => `<span><b data-k="${k}">${k}</b>${t}</span>`).join('');
+    draw();
+  }
+  if (!p || !document.hasFocus()) return;
+  if (sheet === 'controle') {
+    p.buttons.forEach((b, i) => $(`[data-b="${i}"]`)?.classList.toggle('on', b.pressed));
+    for (const i of [0, 2]) { const el = $(`[data-s="${i}"]`); if (el) el.textContent = `${i ? 'Dir.' : 'Esq.'} ${p.axes[i].toFixed(1)} ${p.axes[i + 1].toFixed(1)}`; }
+  }
+  const [x, y] = p.axes, stick = { 12: y < -.6, 13: y > .6, 14: x < -.6, 15: x > .6 };
+  for (const b in press) {
+    if (!(p.buttons[b]?.pressed || stick[b])) { held[b] = 0; continue; }
+    if (held[b] && (b < 12 || now < held[b])) continue; // só as direções repetem ao segurar
+    held[b] = now + (held[b] ? 110 : 380);
+    press[b]();
+  }
+}
+
+(async () => { S = await call('state'); still = game()?.id; draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); })();

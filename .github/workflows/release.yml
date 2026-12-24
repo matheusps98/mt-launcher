@@ -1,0 +1,45 @@
+# Cada tag v* vira uma versão pública com instalador.
+name: Publicar versão
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Compilar com o .NET incluído
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          dotnet publish -c Release -r win-x64 --self-contained -o dist/app "-p:Version=$version" -nologo
+          if ($LASTEXITCODE) { exit 1 }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Instalar, testar e desinstalar
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $app = "$env:ProgramFiles\MT Launcher"
+          $p = Start-Process dist\MT-Launcher-Setup.exe -ArgumentList $quiet -Wait -PassThru
+          if ($p.ExitCode) { throw "instalador saiu com $($p.ExitCode)" }
+          & "$app\MTLauncher.exe" --selftest | Out-Host
+          if ($LASTEXITCODE) { throw 'autoteste falhou' }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\MT Launcher.lnk")) { throw 'sem atalho no menu Iniciar' }
+          Start-Process "$app\unins000.exe" -ArgumentList $quiet -Wait
+          for ($i = 0; $i -lt 20 -and (Test-Path "$app\MTLauncher.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$app\MTLauncher.exe") { throw 'o desinstalador deixou o programa' }
+
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/${env:GITHUB_REF_NAME}:refs/tags/${env:GITHUB_REF_NAME}"
+          gh release create $env:GITHUB_REF_NAME dist/MT-Launcher-Setup.exe --verify-tag --title "MT Launcher $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-from-tag

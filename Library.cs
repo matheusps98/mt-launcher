@@ -1,0 +1,386 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing.Imaging;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+class Profile
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public Dictionary<string, string> Values { get; set; } = [];
+}
+
+class Game
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public string Root { get; set; } = "";
+    public string Exe { get; set; } = ""; // relativo a Root
+    public string ProfileId { get; set; } = "equilibrado";
+    public long Size { get; set; }
+    public string Ssd { get; set; } = "";  // "", "parcial" ou "pronta"
+    public string LastDriver { get; set; } = "";
+    public List<uint> Touched { get; set; } = []; // ajustes do driver que este launcher mudou
+    public bool GpuPref { get; set; }
+}
+
+class Config
+{
+    public List<Game> Games { get; set; } = [];
+    public List<Profile> Profiles { get; set; } = Settings.Defaults();
+    public string SsdRoot { get; set; } = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "LauncherSSD");
+    public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
+}
+
+delegate void Report(string step, string state, string text, double? pct = null);
+
+class Library
+{
+    const long GB = 1L << 30;
+    /// Com uma pasta "data" ao lado do programa ele é portátil; instalado, usa a pasta do usuário.
+    public static readonly string Data = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "data"))
+        ? Path.Combine(AppContext.BaseDirectory, "data") : Local("MT Launcher");
+    public static readonly string ArtDir = Path.Combine(Data, "art");
+    static readonly string File_ = Path.Combine(Data, "config.json");
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    static readonly EnumerationOptions Every = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+    static readonly Regex NotGame = new("unins|setup|install|redist|crs-|crash|dotnet|dxweb|helper|touchup|cleanup|report|anticheat|battleye|prereq", RegexOptions.IgnoreCase);
+
+    public Config C;
+    public readonly Art Art = new(ArtDir);
+    public readonly string GpuName, DriverVersion;
+    public readonly int GpuGen;
+
+    public Library()
+    {
+        Directory.CreateDirectory(ArtDir);
+        C = File.Exists(File_) ? JsonSerializer.Deserialize<Config>(File.ReadAllText(File_))! : new();
+        (GpuName, DriverVersion) = Gpu();
+        GpuGen = Generation(GpuName);
+        RestorePlan();
+    }
+
+    public void Save()
+    {
+        File.WriteAllText(File_ + ".tmp", JsonSerializer.Serialize(C, Json));
+        File.Move(File_ + ".tmp", File_, true);
+    }
+
+    // ---- máquina ----
+
+    public static int Generation(string gpu) => Regex.Match(gpu, @"RTX (\d\d)\d\d\b") is { Success: true } m ? int.Parse(m.Groups[1].Value) : 0;
+
+    public static (string Name, string Driver) Gpu()
+    {
+        using var cls = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")!;
+        foreach (var name in cls.GetSubKeyNames().Where(n => n.All(char.IsDigit)))
+        {
+            using var k = cls.OpenSubKey(name);
+            if (k?.GetValue("DriverDesc") is not string desc || !desc.Contains("NVIDIA")) continue;
+            var digits = ((string)k.GetValue("DriverVersion", "")!).Replace(".", "");
+            return (desc, digits.Length < 5 ? "" : digits[^5..^2] + "." + digits[^2..]); // 32.0.16.2101 -> 621.01
+        }
+        return ("", "");
+    }
+
+    static string Local(string p) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), p);
+
+    public static bool OnSystemDrive(string path) => Path.GetPathRoot(path)!.Equals(Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
+
+    public static long ShaderCache() => new[] { @"NVIDIA\DXCache", @"NVIDIA\GLCache", "D3DSCache" }.Select(Local).Where(Directory.Exists)
+        .Sum(d => new DirectoryInfo(d).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true }).Sum(f => f.Length));
+
+    const uint CacheSize = 0x00AC8497, CacheOn = 0x00198FFF;
+    public static bool CacheUnlimited() => Nvapi.Read(null, CacheSize) == uint.MaxValue;
+    public static void SetCacheUnlimited(bool on) => Nvapi.Apply(null, new Dictionary<uint, uint?> { [CacheSize] = on ? uint.MaxValue : null, [CacheOn] = on ? 1u : null });
+
+    /// Versão do driver oficial da Microsoft para controles Xbox (xboxgip), ou "" se faltar.
+    public static string XboxDriver()
+    {
+        var repo = Path.Combine(Environment.SystemDirectory, @"DriverStore\FileRepository");
+        return Directory.EnumerateDirectories(repo, "xboxgip.inf_*").Select(d => Path.Combine(d, "xboxgip.sys")).Where(File.Exists)
+            .Select(f => FileVersionInfo.GetVersionInfo(f)).Select(v => $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}.{v.FilePrivatePart}").Max() ?? "";
+    }
+
+    void RestorePlan()
+    {
+        if (C.RestorePlan == "") return;
+        Settings.PowerCfg("/setactive " + C.RestorePlan);
+        C.RestorePlan = "";
+        Save();
+    }
+
+    // ---- jogos ----
+
+    public Game Find(string id) => C.Games.First(g => g.Id == id);
+    public Profile ProfileOf(Game g) => C.Profiles.FirstOrDefault(p => p.Id == g.ProfileId) ?? C.Profiles[0];
+    public string SsdDir(Game g) => Path.Combine(C.SsdRoot, g.Id);
+    public string ExePath(Game g) => Path.Combine(g.Ssd == "pronta" ? SsdDir(g) : g.Root, g.Exe);
+
+    static FileInfo[] Exes(string dir, int depth) =>
+        [.. new DirectoryInfo(dir).EnumerateFiles("*.exe", new EnumerationOptions { RecurseSubdirectories = depth > 0, MaxRecursionDepth = depth })
+            .Where(f => !NotGame.IsMatch(f.Name)).OrderByDescending(f => f.Length)];
+
+    /// Uma pasta com executável é um jogo; senão, cada subpasta é um jogo. Devolve quantos entraram.
+    public async Task<int> Add(string folder)
+    {
+        var known = C.Games.Select(g => g.Root).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var found = await Task.Run(() => Scan(folder, known));
+        C.Games.AddRange(found);
+        Save();
+        return found.Count;
+    }
+
+    public static List<Game> Scan(string folder, HashSet<string> known)
+    {
+        var roots = Exes(folder, 0).Length > 0 ? [folder] : Directory.GetDirectories(folder);
+        return [.. from root in roots
+                   where !known.Contains(root)
+                   let exe = Exes(root, 6).FirstOrDefault()
+                   where exe != null
+                   select new Game { Name = new DirectoryInfo(root).Name, Root = root, Exe = Path.GetRelativePath(root, exe.FullName), Size = SizeOf(root) }];
+    }
+
+    static long SizeOf(string root) => new DirectoryInfo(root).EnumerateFiles("*", Every).Sum(f => f.Length);
+
+    public async Task Relocate(Game g, string folder)
+    {
+        var (exe, size) = await Task.Run(() => (File.Exists(Path.Combine(folder, g.Exe)) ? Path.Combine(folder, g.Exe) : Exes(folder, 6).FirstOrDefault()?.FullName, SizeOf(folder)));
+        if (exe is null) throw new InvalidOperationException("Não achei um executável de jogo nessa pasta.");
+        Forget(g);
+        (g.Root, g.Exe, g.Size) = (folder, Path.GetRelativePath(folder, exe), size);
+        Save();
+    }
+
+    public void SetExe(Game g, string exe)
+    {
+        var rel = Path.GetRelativePath(g.Ssd == "pronta" ? SsdDir(g) : g.Root, exe);
+        if (rel.StartsWith("..") || Path.IsPathRooted(rel)) throw new InvalidOperationException("O executável precisa estar dentro da pasta do jogo.");
+        Forget(g);
+        g.Exe = rel;
+        Save();
+    }
+
+    public void Remove(Game g)
+    {
+        if (g.Ssd != "") throw new InvalidOperationException("Apague primeiro a cópia no SSD, para seus saves voltarem ao HD.");
+        Forget(g);
+        Art.Forget(g.Id);
+        C.Games.Remove(g);
+        Save();
+    }
+
+    /// Desfaz o que o launcher gravou no Windows e no driver para o executável atual.
+    void Forget(Game g)
+    {
+        ApplyDriver(g, []);
+        if (GpuName != "") Nvapi.DeleteOwnProfile(Path.GetFileName(g.Exe));
+        SetGpuPref(g, false);
+        File.Delete(IconFile(g));
+    }
+
+    static string IconFile(Game g) => Path.Combine(Data, g.Id + ".png");
+
+    /// Ícone guardado em disco para aparecer mesmo com o HD desconectado.
+    public string? IconOf(Game g)
+    {
+        if (!File.Exists(IconFile(g)))
+        {
+            if (!File.Exists(ExePath(g)) || Icon.ExtractIcon(ExePath(g), 0, 256) is not { } icon) return null;
+            using (icon) using (var bmp = icon.ToBitmap()) bmp.Save(IconFile(g), ImageFormat.Png);
+        }
+        return "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(IconFile(g)));
+    }
+
+    // ---- cópia no SSD ----
+
+    /// Copia só o que falta ou é mais novo na origem. Nunca apaga nada no destino.
+    public static void CopyNewer(string from, string to, Action<long, long, double> progress, CancellationToken ct)
+    {
+        var work = new List<(FileInfo Src, string Dst)>();
+        foreach (var f in new DirectoryInfo(from).EnumerateFiles("*", Every))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (f.Name.EndsWith(".launcher-part")) continue;
+            var d = new FileInfo(Path.Combine(to, Path.GetRelativePath(from, f.FullName)));
+            var newer = d.Exists ? (f.LastWriteTimeUtc - d.LastWriteTimeUtc).TotalSeconds : double.MaxValue;
+            if (newer > 2 || (Math.Abs(newer) <= 2 && f.Length != d.Length)) work.Add((f, d.FullName)); // 2 s = precisão do FAT/exFAT
+        }
+        long total = work.Sum(w => w.Src.Length), done = 0;
+        var clock = Stopwatch.StartNew();
+        var buffer = new byte[4 << 20];
+        foreach (var (src, dst) in work)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            var part = dst + ".launcher-part";
+            try
+            {
+                using (var i = src.OpenRead())
+                using (var o = File.Create(part))
+                    for (int n; (n = i.Read(buffer)) > 0;)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        o.Write(buffer, 0, n);
+                        progress(done += n, total, done / clock.Elapsed.TotalSeconds);
+                    }
+                File.SetLastWriteTimeUtc(part, src.LastWriteTimeUtc);
+                File.Move(part, dst, true);
+            }
+            finally { File.Delete(part); }
+        }
+    }
+
+    public async Task CopyToSsd(Game g, Action<long, long, double> progress, CancellationToken ct)
+    {
+        var dir = SsdDir(g);
+        (var have, g.Size) = await Task.Run(() => (Directory.Exists(dir) ? SizeOf(dir) : 0, SizeOf(g.Root)));
+        var free = new DriveInfo(Path.GetPathRoot(C.SsdRoot)!).AvailableFreeSpace;
+        if (free < g.Size - have + 10 * GB)
+            throw new InvalidOperationException($"Falta espaço no SSD. O jogo ocupa {Gb(g.Size)}, há {Gb(free)} livres e o launcher deixa 10 GB de folga.");
+        g.Ssd = "parcial";
+        Save();
+        await Task.Run(() => CopyNewer(g.Root, dir, progress, ct));
+        g.Ssd = "pronta";
+        Save();
+    }
+
+    /// Leva de volta ao HD o que o jogo gravou (saves, configurações) e só então apaga a cópia.
+    public async Task DropSsd(Game g, Action<long, long, double> progress, CancellationToken ct)
+    {
+        var dir = SsdDir(g);
+        if (g.Ssd == "pronta")
+        {
+            if (!Directory.Exists(g.Root)) throw new InvalidOperationException($"Conecte o HD com a pasta {g.Root}. Os saves da cópia precisam voltar para lá antes de apagar.");
+            await Task.Run(() => CopyNewer(dir, g.Root, progress, ct));
+        }
+        if (!Guid.TryParse(new DirectoryInfo(dir).Name, out _)) throw new InvalidOperationException("Pasta inesperada no SSD: " + dir);
+        if (Directory.Exists(dir)) await Task.Run(() => Directory.Delete(dir, true));
+        g.Ssd = "";
+        Save();
+    }
+
+    static string Gb(long b) => (b / (double)GB).ToString("0.0", new System.Globalization.CultureInfo("pt-BR")) + " GB";
+
+    // ---- jogar ----
+
+    void ApplyDriver(Game g, Dictionary<uint, uint> want)
+    {
+        if (want.Count == 0 && g.Touched.Count == 0) return;
+        var values = g.Touched.ToDictionary(id => id, _ => (uint?)null);
+        foreach (var (id, v) in want) values[id] = v;
+        Nvapi.Apply(Path.GetFileName(g.Exe), values);
+        g.Touched = [.. want.Keys];
+        Save();
+    }
+
+    void SetGpuPref(Game g, bool on)
+    {
+        if (!on && !g.GpuPref) return;
+        using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences");
+        foreach (var exe in new[] { Path.Combine(g.Root, g.Exe), Path.Combine(SsdDir(g), g.Exe) })
+        {
+            var rest = Regex.Replace(k.GetValue(exe) as string ?? "", @"GpuPreference=\d;", "");
+            if (on) rest += "GpuPreference=2;";
+            if (rest == "") k.DeleteValue(exe, false); else k.SetValue(exe, rest);
+        }
+        g.GpuPref = on;
+        Save();
+    }
+
+    /// Lê arquivos para o cache do Windows: executáveis, depois os de 1 MB ou mais do menor para o maior.
+    /// Os miúdos ficam por último: medido num HD USB, saem a 4 MB/s contra 116 MB/s dos grandes.
+    public static long Preload(string root, long budget, Action<long, long, double> progress, CancellationToken ct)
+    {
+        var files = new DirectoryInfo(root).EnumerateFiles("*", Every)
+            .OrderBy(f => f.Extension.ToLowerInvariant() is ".exe" or ".dll" ? 0 : f.Length >= 1 << 20 ? 1 : 2).ThenBy(f => f.Length).ToList();
+        budget = Math.Min(budget, files.Sum(f => f.Length));
+        long done = 0;
+        var clock = Stopwatch.StartNew();
+        var buffer = new byte[1 << 20];
+        foreach (var f in files)
+        {
+            using var s = f.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            for (int n; (n = s.Read(buffer)) > 0;)
+            {
+                if (ct.IsCancellationRequested || done >= budget) return done;
+                progress(done += n, budget, done / clock.Elapsed.TotalSeconds);
+            }
+        }
+        return done;
+    }
+
+    public async Task Play(Game g, Report report, CancellationToken skipPreload)
+    {
+        var p = ProfileOf(g);
+        var exe = ExePath(g);
+        if (!await Task.Run(() => File.Exists(exe))) throw new InvalidOperationException($"Não achei {exe}. Conecte o HD ou aponte a nova pasta do jogo.");
+        report("files", "ok", g.Ssd == "pronta" ? "Abrindo da cópia no SSD" : "Abrindo de " + g.Root);
+
+        try
+        {
+            var want = Settings.Driver(p, GpuGen);
+            if (GpuName != "") ApplyDriver(g, want);
+            SetGpuPref(g, Settings.Get(p, "gpu") == "nvidia");
+            report("driver", "ok", $"Perfil {p.Name}: {want.Count} ajustes gravados no driver");
+        }
+        catch (InvalidOperationException e) { report("driver", "warn", e.Message + ". O jogo abre sem os ajustes do driver."); }
+
+        report("shaders", "ok", g.LastDriver == "" ? "Primeira vez aqui: o jogo ainda vai compilar shaders"
+            : g.LastDriver == DriverVersion ? "Cache aproveitado, driver igual ao da última vez"
+            : $"O driver mudou de {g.LastDriver} para {DriverVersion}: o jogo vai recompilar shaders");
+
+        long gb = long.Parse(Settings.Get(p, "ram"));
+        if (gb == 0) report("ram", "skip", "Desligada neste perfil");
+        else if (OnSystemDrive(exe)) report("ram", "skip", "Desnecessária, o jogo está no SSD");
+        else
+        {
+            // Além de metade da RAM livre, o próprio jogo expulsaria o que foi lido.
+            var budget = Math.Min(gb * GB, (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory / 2);
+            report("ram", "run", "Listando os arquivos no HD", 0);
+            var read = await Task.Run(() => Preload(g.Root, budget, (d, t, bps) => report("ram", "run", $"{Gb(d)} de {Gb(t)}, {bps / (1 << 20):0} MB/s", (double)d / t), skipPreload));
+            report("ram", "ok", $"{Gb(read)} do jogo já na memória");
+        }
+
+        var plan = Settings.Get(p, "plan");
+        try
+        {
+            if (plan != "" && Settings.ActivePlan() is var before && before != plan)
+            {
+                C.RestorePlan = before;
+                Save();
+                Settings.PowerCfg("/setactive " + plan);
+            }
+            report("start", "run", "Abrindo o jogo");
+            try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! })?.Dispose(); }
+            catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
+            g.LastDriver = DriverVersion;
+            Save();
+            await Follow(Path.GetFileNameWithoutExtension(exe), Settings.Get(p, "prio") == "alta", report);
+        }
+        finally { RestorePlan(); }
+    }
+
+    // shortcut: acompanha pelo nome do executável; se ele só abrir outro programa, aponte o .exe final em "Trocar executável".
+    static async Task Follow(string name, bool high, Report report)
+    {
+        bool Running()
+        {
+            var ps = Process.GetProcessesByName(name);
+            foreach (var x in ps) x.Dispose();
+            return ps.Length > 0;
+        }
+        for (int i = 0; i < 60 && !Running(); i++) await Task.Delay(500);
+        if (!Running()) { report("start", "warn", "O jogo fechou logo depois de abrir"); return; }
+        var note = "";
+        if (high)
+            foreach (var x in Process.GetProcessesByName(name))
+                using (x)
+                    try { x.PriorityClass = ProcessPriorityClass.High; }
+                    catch (Exception e) when (e is Win32Exception or InvalidOperationException) { note = " (o Windows não deixou subir a prioridade)"; }
+        report("start", "live", "Jogo aberto" + note);
+        while (Running()) await Task.Delay(2000);
+        report("start", "ok", "Jogo fechado");
+    }
+}

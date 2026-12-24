@@ -1,0 +1,45 @@
+; Gera dist\MT-Launcher-Setup.exe a partir de dist\app: ISCC /DVersion=1.0.0 setup.iss
+#ifndef Version
+  #define Version "0.0.0"
+#endif
+
+[Setup]
+AppId={{6C1B5C0E-6F0B-4B0A-9B52-7D3A4E1F9A21}
+AppName=MT Launcher
+AppVersion={#Version}
+AppPublisher=matheusps98
+AppPublisherURL=https://github.com/matheusps98/mt-launcher
+VersionInfoVersion={#Version}
+; Em Arquivos de Programas só um administrador troca os arquivos
+DefaultDirName={autopf}\MT Launcher
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.19041
+; Atualizar com o launcher aberto pede para fechá-lo
+AppMutex=MT Launcher
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\MTLauncher.exe
+WizardStyle=modern
+Compression=lzma2/max
+SolidCompression=yes
+OutputDir=dist
+OutputBaseFilename=MT-Launcher-Setup
+
+[Languages]
+Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+
+[Tasks]
+Name: "desktop"; Description: "{cm:CreateDesktopIcon}"
+
+[Files]
+Source: "dist\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+
+[Icons]
+Name: "{autoprograms}\MT Launcher"; Filename: "{app}\MTLauncher.exe"
+Name: "{autodesktop}\MT Launcher"; Filename: "{app}\MTLauncher.exe"; Tasks: desktop
+
+[Run]
+; Sem privilégio de administrador, para os jogos não herdarem
+Filename: "{app}\MTLauncher.exe"; Description: "{cm:LaunchProgram,MT Launcher}"; Flags: nowait postinstall skipifsilent runasoriginaluser
