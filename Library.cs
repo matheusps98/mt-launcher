@@ -49,7 +49,7 @@ class Library
     static readonly string File_ = Path.Combine(Data, "config.json");
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     static readonly EnumerationOptions Every = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-    static readonly Regex NotGame = new("unins|setup|install|redist|crs-|crash|dotnet|dxweb|helper|touchup|cleanup|report|anticheat|battleye|prereq", RegexOptions.IgnoreCase);
+    public static readonly Regex NotGame = new("unins|setup|install|redist|crs-|crash|dotnet|dxweb|helper|touchup|cleanup|report|anticheat|battleye|prereq", RegexOptions.IgnoreCase);
 
     public Config C;
     public readonly Art Art = new(ArtDir);
@@ -123,7 +123,8 @@ class Library
     public Game Find(string id) => C.Games.First(g => g.Id == id);
     public Profile ProfileOf(Game g) => C.Profiles.FirstOrDefault(p => p.Id == g.ProfileId) ?? C.Profiles[0];
     public string SsdDir(Game g) => Path.Combine(C.SsdRoot, g.Id);
-    public string ExePath(Game g) => Path.Combine(g.Ssd == "pronta" ? SsdDir(g) : g.Root, g.Exe);
+    string RootOf(Game g) => g.Ssd == "pronta" ? SsdDir(g) : g.Root;
+    public string ExePath(Game g) => Path.Combine(RootOf(g), g.Exe);
 
     static FileInfo[] Exes(string dir, int depth) =>
         [.. new DirectoryInfo(dir).EnumerateFiles("*.exe", new EnumerationOptions { RecurseSubdirectories = depth > 0, MaxRecursionDepth = depth })
@@ -162,7 +163,7 @@ class Library
 
     public void SetExe(Game g, string exe)
     {
-        var rel = Path.GetRelativePath(g.Ssd == "pronta" ? SsdDir(g) : g.Root, exe);
+        var rel = Path.GetRelativePath(RootOf(g), exe);
         if (rel.StartsWith("..") || Path.IsPathRooted(rel)) throw new InvalidOperationException("O executável precisa estar dentro da pasta do jogo.");
         Forget(g);
         g.Exe = rel;
@@ -353,14 +354,18 @@ class Library
             }
 
             report("start", "run", "Abrindo o jogo");
-            try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! })?.Dispose(); }
+            open = new(RootOf(g), exe);
+            try
+            {
+                using var first = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
+                if (first != null) open.Started(first.Id);
+            }
             catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
             g.LastDriver = DriverVersion;
             Save();
-            runningExe = exe;
-            await Follow(Path.GetFileNameWithoutExtension(exe), p, report);
+            await Follow(open, p, report);
         }
-        finally { runningExe = ""; GameWindow = 0; EndSession(); }
+        finally { open = null; GameWindow = 0; EndSession(); }
     }
 
     /// Deixa o Windows por conta do jogo. EndSession desfaz tudo o que for ligado aqui.
@@ -389,51 +394,36 @@ class Library
         {
             Admin.Send("ultra on");
             if (admin && await Admin.Until(s => s.Ultra, 4000)) done.Add("ventoinhas no modo mais forte");
-            if (await Task.Run(() => Ultra.SlowOthers(Path.GetDirectoryName(exe)!, Path.GetFileNameWithoutExtension(exe))) is > 0 and var n) done.Add($"{n} programas em modo econômico");
+            if (await Task.Run(() => Ultra.SlowOthers(RootOf(g), Path.GetFileNameWithoutExtension(exe))) is > 0 and var n) done.Add($"{n} programas em modo econômico");
         }
         if (Ultra.OnBattery) missing.Add("o notebook está na bateria, ligue na tomada para ter o desempenho máximo");
         var text = string.Join(", ", done.Concat(missing));
         report("system", missing.Count > 0 ? "warn" : "ok", text == "" ? "Pronto" : char.ToUpper(text[0]) + text[1..]);
     }
 
-    string runningExe = "";
+    GameTree? open;
     public IntPtr GameWindow { get; private set; }
     public Overlay? Stats { get; private set; }
 
     /// Pede para o jogo fechar, como no X da janela. Se ele não atender em 6 s, encerra à força.
     public async Task EndGame()
     {
-        if (runningExe == "") return;
-        var exe = runningExe;
-        // Confere o caminho para nunca encerrar outro programa com o mesmo nome.
-        List<Process> Mine()
+        if (open is not { } game) return;
+        game.Ending = true; // se o jogo ainda nem abriu, deixa de esperar por ele
+        // Só programas da pasta do jogo: o da loja, que mora em outro lugar, fica aberto.
+        void Each(Action<Process> act)
         {
-            var mine = new List<Process>();
-            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
-            {
-                var same = false;
-                try { same = string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase); }
-                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { } // protegido ou já fechou
-                if (same) mine.Add(p); else p.Dispose();
-            }
-            return mine;
+            game.Look();
+            foreach (var id in game.Mine)
+                try { using var p = Process.GetProcessById(id); act(p); }
+                catch (Exception e) when (e is ArgumentException or Win32Exception or InvalidOperationException) { } // protegido ou já fechou
         }
-        foreach (var p in Mine()) using (p) p.CloseMainWindow();
-        for (int i = 0; i < 24; i++)
-        {
-            var left = Mine();
-            left.ForEach(p => p.Dispose());
-            if (left.Count == 0) break;
-            await Task.Delay(250);
-        }
-        foreach (var p in Mine())
-            using (p)
-                try { p.Kill(true); }
-                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
+        Each(p => p.CloseMainWindow());
+        for (int i = 0; i < 24 && game.Mine.Length > 0; i++) { await Task.Delay(250); game.Look(); }
+        Each(p => p.Kill());
         await Task.Delay(300);
-        var alive = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
-        foreach (var p in alive) p.Dispose();
-        if (alive.Length > 0 && runningExe != "") throw new InvalidOperationException("O Windows não deixou finalizar este jogo. Feche pelo menu dele.");
+        game.Look();
+        if (game.Mine.Length > 0) throw new InvalidOperationException("O Windows não deixou finalizar este jogo. Feche pelo menu dele.");
     }
 
     public void EndSession()
@@ -455,33 +445,44 @@ class Library
         if (game != 0 && pid == Environment.ProcessId && IsIconic(front)) Turn.Give(game);
     }
 
-    // shortcut: acompanha pelo nome do executável; se ele só abrir outro programa, aponte o .exe final em "Trocar executável".
-    async Task Follow(string name, Profile p, Report report)
+    // shortcut: se o programa da loja já estava aberto antes, não dá para saber que foi este jogo que o chamou;
+    // nesse caso, aponte o .exe do jogo em "Trocar executável".
+    async Task Follow(GameTree game, Profile p, Report report)
     {
+        var clock = Stopwatch.StartNew();
+        TimeSpan early = TimeSpan.FromMinutes(2), patience = TimeSpan.FromMinutes(10), seen = default;
         var pid = 0;
+        var note = "";
         bool Running()
         {
-            var ps = Process.GetProcessesByName(name);
-            if ((ps.FirstOrDefault(x => x.MainWindowHandle != 0) ?? ps.FirstOrDefault()) is { } main)
-            {
-                HandOver(GameWindow = main.MainWindowHandle);
-                if (main.Id != pid) Admin.Send("fps " + (pid = main.Id));
-            }
-            foreach (var x in ps) x.Dispose();
-            return ps.Length > 0;
+            game.Look();
+            using var main = game.Main(pid);
+            GameWindow = main?.MainWindowHandle ?? 0;
+            if (main is null) return false;
+            seen = clock.Elapsed;
+            HandOver(GameWindow);
+            if (main.Id == pid) return true;
+            Admin.Send("fps " + (pid = main.Id));
+            if (Settings.Get(p, "prio") == "alta")
+                try { main.PriorityClass = ProcessPriorityClass.High; }
+                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { note = " (o Windows não deixou subir a prioridade)"; }
+            return true;
         }
-        for (int i = 0; i < 60 && !Running(); i++) await Task.Delay(500);
-        if (!Running()) { report("start", "warn", "O jogo fechou logo depois de abrir"); return; }
-        var note = "";
-        if (Settings.Get(p, "prio") == "alta")
-            foreach (var x in Process.GetProcessesByName(name))
-                using (x)
-                    try { x.PriorityClass = ProcessPriorityClass.High; }
-                    catch (Exception e) when (e is Win32Exception or InvalidOperationException) { note = " (o Windows não deixou subir a prioridade)"; }
+        // O executável saiu cedo e deixou o programa da loja aberto: o jogo ainda vem.
+        bool Coming() => game is { Outside: true, Moved: false, Ending: false } && seen < early && clock.Elapsed - seen < patience;
+        async Task Second()
+        {
+            if (game.Moved || clock.Elapsed > early) { await Task.Delay(1000); return; }
+            // Entre um e outro pode haver um programa que dura menos de um segundo; perdê-lo de vista é perder o jogo.
+            for (int i = 0; i < 10; i++) { await Task.Delay(100); game.Look(); }
+        }
+
+        for (int i = 0; i < 30 && !Running() && !Coming(); i++) await Second();
+        if (pid == 0 && !Coming()) { report("start", "warn", "O jogo fechou logo depois de abrir"); return; }
         report("start", "live", "Jogo aberto" + note);
         using var overlay = Stats = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow) : null;
         overlay?.Show();
-        while (Running()) await Task.Delay(1000);
+        while (Running() || Coming()) await Second();
         Stats = null;
         report("start", "ok", "Jogo fechado");
     }

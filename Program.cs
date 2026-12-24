@@ -322,10 +322,9 @@ class Main : Form
 
     void BackToGame()
     {
-        if (lib.GameWindow == 0) return;
         if (IsIconic(lib.GameWindow)) ShowWindow(lib.GameWindow, 9);
         Playing(true);
-        Turn.Give(lib.GameWindow); // depois de minimizar, senão o Windows devolve a vez ao launcher
+        if (lib.GameWindow != 0) Turn.Give(lib.GameWindow); // depois de minimizar, senão o Windows devolve a vez ao launcher
         leftAt = Environment.TickCount64;
     }
 

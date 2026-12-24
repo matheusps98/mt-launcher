@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -106,6 +106,32 @@ static class SelfTest
         }
         catch (ArgumentException e) { broke = " (" + e.Message + ")"; }
         Is(broke == "", "faixa e aviso aguentam o jogo fechar" + broke);
+    }
+
+    /// O executável do jogo abre o programa da loja, em outra pasta, e sai; depois a loja abre o jogo.
+    static void Shop(string tmp)
+    {
+        string root = Path.Combine(tmp, "Cidade"), shop = Path.Combine(tmp, "Loja", "loja.exe"), start = Path.Combine(root, "abrir.exe"), play = Path.Combine(root, "cidade.exe");
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(shop)!);
+        foreach (var to in new[] { shop, start, play }) File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), to);
+        File.WriteAllText(Path.Combine(root, "1.cmd"), $"@start \"\" /b \"{shop}\" /c .\\2.cmd\r\n");
+        File.WriteAllText(Path.Combine(root, "2.cmd"), $"@ping -n 3 127.0.0.1 >nul\r\n@start \"\" /b \"{play}\" /c ping -n 3 127.0.0.1 >nul\r\n");
+
+        var tree = new GameTree(root, start);
+        using (var p = Process.Start(new ProcessStartInfo(start, @"/c .\1.cmd") { WorkingDirectory = root, CreateNoWindow = true, UseShellExecute = false })!) tree.Started(p.Id);
+        bool waited = false, found = false, over = false;
+        for (int i = 0; i < 150 && !over; i++)
+        {
+            Thread.Sleep(100);
+            tree.Look();
+            using var main = tree.Main(0);
+            waited |= main is null && tree is { Outside: true, Moved: false };
+            found |= waited && tree.Moved && main?.ProcessName == "cidade";
+            over = found && tree.Mine.Length == 0;
+        }
+        Is(waited && found && over, $"acompanha o jogo aberto pelo programa da loja (espera {waited}, achou {found}, fechou {over})");
+        Is(new GameTree(tmp, Path.Combine(tmp, "x.exe")) is var none && none.Mine.Length == 0 && !none.Outside, "sem jogo aberto não acompanha nada");
     }
 
     static void Machine()
