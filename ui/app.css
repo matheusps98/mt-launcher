@@ -127,6 +127,18 @@ h2 { font: 600 26px/1.2 var(--display); }
 .cell:focus-visible::before { outline: 2px solid var(--ice); outline-offset: -4px; background: var(--panel); }
 .cell.warn :is(b, .ic) { color: var(--warn); }
 
+/* ---- Big Picture: menos painel, mais jogo. Os ajustes ficam no botão X. ---- */
+#clock { display: none; margin-left: auto; font: 600 19px/1 var(--display); font-variant-numeric: tabular-nums; }
+.big #clock { display: block; } .big .win { margin-left: 18px; } .big .win :is([data-act=min], [data-act=max]) { display: none; }
+.big #dock { display: none; }
+.big { --slice: clamp(128px, 12vw, 230px); }
+.big #page { gap: 30px; padding-bottom: 46px; }
+.big h1 img { max-width: min(560px, 46vw); max-height: 30vh; }
+.big #hints { justify-content: center; font-size: 17px; padding-block: 15px 17px; background: linear-gradient(180deg, #060a1300, var(--abyss) 40%); border: 0; }
+.big #hints .key { height: 30px; } .big #hints .key:is([data-b="4"], [data-b="5"]) { height: 22px; }
+.big .blade[aria-current=true]:focus-visible::after { border-width: 3px; border-color: var(--cold); }
+.big.pad:not(.mouse), .big.pad:not(.mouse) * { cursor: none; }
+
 /* ---- preparo: a arte esfria e volta a ganhar cor conforme o jogo fica pronto ---- */
 body.playing #cold { visibility: visible; }
 body.playing #edge { opacity: 1; }

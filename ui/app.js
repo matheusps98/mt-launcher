@@ -14,6 +14,7 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'step') return onStep(data);
   if (data.ev === 'drives') return S && !S.job.kind && refresh();
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); select(r.id); toast(`Finalizando ${r.name}`, true); } return; }
+  if (data.ev === 'big') { if (S) { S.big = data.on; draw(); } return; }
   if (data.ev === 'error') return toast(data.text);
   const w = waiting.get(data.id);
   waiting.delete(data.id);
@@ -105,7 +106,7 @@ function hints() {
   if (!g) return [[[0], 'Escolher pasta']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
   const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.sheet ? 'Abrir' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
-  return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], ...(r ? [[[16], `Segure para finalizar ${r.name}`]] : [])];
+  return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], [[8], S.big ? 'Sair do Big Picture' : 'Big Picture'], ...(r ? [[[16], `Segure para finalizar ${r.name}`]] : [])];
 }
 function drawHints() {
   const on = !!pad(), bar = $('#hints');
@@ -126,6 +127,7 @@ function draw() {
   const f = document.activeElement, key = f?.dataset && JSON.stringify(f.dataset), focusVisible = f?.matches(':focus-visible');
   const g = game(), mine = playing() && S.job.game === g?.id;
   document.body.classList.toggle('playing', mine);
+  document.body.classList.toggle('big', S.big);
   drawArt(g, mine);
   $('#page').innerHTML = !g ? empty() : (logo(g) ? `<h1><img src="${logo(g)}" alt="${esc(g.name)}" decoding="sync"></h1>` : `<h1>${esc(g.name)}</h1>`) + (mine ? preparing(g) : front(g));
   if (!mine) {
@@ -279,6 +281,8 @@ const SHEETS = {
         seg('segurar', [{ v: '3000', label: '3 segundos' }, { v: '5000', label: '5 segundos' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
       + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16, 9], 'Alternar entre o jogo e o launcher')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>
         <p class="dim">No Windows, o botão Xbox também abre a Game Bar. Se ela atrapalhar, desligue o botão nos ajustes dela.</p>${btn('gamebar', 'Ajustes da Game Bar', 'btn quiet')}`)
+      + part('<div class="name">Big Picture</div><p class="dim">Tela cheia ampliada, para usar de longe. Entra e sai pelo botão Exibir do controle ou F11. Segurar o botão Xbox sempre abre assim.</p>',
+        seg('big', [{ v: 'off', label: 'Só quando eu pedir' }, { v: 'on', label: 'Sempre ao abrir' }], S.bigStart ? 'on' : 'off'))
       + part('<div class="name">Com o launcher fechado</div><p class="dim">Um processo leve inicia com o Windows e abre o launcher quando você segura o botão Xbox.</p>',
         seg('fechado', [{ v: 'on', label: 'Abrir pelo controle' }, { v: 'off', label: 'Não abrir' }], S.pad.always ? 'on' : 'off'))
       + part(`<p>${S.xbox ? `O driver oficial da Microsoft está instalado, versão ${esc(S.xbox)}.` : 'O driver oficial da Microsoft não está instalado. Conecte o controle por cabo e procure nas atualizações opcionais do Windows.'}</p>`,
@@ -335,6 +339,7 @@ const actions = {
   cancel: () => call('cancel'),
   close: () => $('#sheet').close(),
   overlay: () => act('overlay', { game: game().id }),
+  big: () => call('window', { what: 'big' }),
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
   relocate: () => act('relocate', { game: game().id }),
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
@@ -384,6 +389,7 @@ function pass(step) {
 }
 function choose(name, v) {
   if (name === 'segurar') return act('padHold', { ms: +v });
+  if (name === 'big') return act('bigStart', { on: v === 'on' });
   if (name === 'fechado') return act('padAlways', { on: v === 'on' });
   if (name === 'perfil') { live[game().id] = {}; return act('useProfile', { game: game().id, profile: v }); }
   const p = profileOf(game());
@@ -424,6 +430,13 @@ $('#games').addEventListener('wheel', e => {
 }, { passive: true });
 addEventListener('resize', () => S && draw());
 
+// relógio, e o cursor some no Big Picture enquanto só o controle é usado
+const tick = () => $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+tick();
+setInterval(tick, 5000);
+let mouseTimer;
+addEventListener('pointermove', () => { document.body.classList.add('mouse'); clearTimeout(mouseTimer); mouseTimer = setTimeout(() => document.body.classList.remove('mouse'), 2500); });
+
 // ---- teclado e controle: o foco anda para o botão mais próximo na direção apertada ----
 const modal = () => $('#ask[open]') ?? $('#sheet[open]');
 const target = () => modal() ? modal().querySelector('.body [aria-checked=true]:enabled, .part button:enabled, [value=yes]') ?? modal().querySelector('button') : playing() ? $('.play:enabled') : $('.blade[aria-current=true]') ?? $('.play:enabled');
@@ -446,6 +459,7 @@ function move(dx, dy) {
 }
 const ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 document.addEventListener('keydown', e => {
+  if (S && (e.key === 'F11' || e.key === 'Escape' && S.big && !modal())) { e.preventDefault(); return actions.big(); }
   if (!ARROWS[e.key] || !S || e.target.matches('input')) return;
   e.preventDefault();
   move(...ARROWS[e.key]);
@@ -456,6 +470,7 @@ const press = {
   2: () => modal() || playing() || !game() || openSheet(lastSheet),
   3: () => { if (modal() || S.job.kind === 'copy' || playing() || !game()) return; const i = S.profiles.indexOf(profileOf(game())); choose('perfil', S.profiles[(i + 1) % S.profiles.length].id); },
   4: () => turn(-1), 5: () => turn(1),
+  8: () => modal() || actions.big(),
   9: () => modal() || $('#page :is([data-act=play], [data-act=back]):enabled')?.click(),
   12: () => move(0, -1), 13: () => move(0, 1), 14: () => move(-1, 0), 15: () => move(1, 0),
 };

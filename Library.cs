@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Drawing.Imaging;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -31,6 +32,7 @@ class Config
     public List<Game> Games { get; set; } = [];
     public List<Profile> Profiles { get; set; } = Settings.Defaults();
     public string SsdRoot { get; set; } = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "LauncherSSD");
+    public bool BigStart { get; set; } // abrir já em Big Picture
     public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
 }
@@ -441,6 +443,19 @@ class Library
         RestorePlan();
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+
+    /// Minimizado, o launcher ainda pode estar com o foco, e o jogo abriria sem ouvir teclado e controle.
+    static void HandOver(IntPtr game)
+    {
+        var front = GetForegroundWindow();
+        GetWindowThreadProcessId(front, out var pid);
+        if (game != 0 && pid == Environment.ProcessId && IsIconic(front)) SetForegroundWindow(game);
+    }
+
     // shortcut: acompanha pelo nome do executável; se ele só abrir outro programa, aponte o .exe final em "Trocar executável".
     async Task Follow(string name, Profile p, Report report)
     {
@@ -450,7 +465,7 @@ class Library
             var ps = Process.GetProcessesByName(name);
             if ((ps.FirstOrDefault(x => x.MainWindowHandle != 0) ?? ps.FirstOrDefault()) is { } main)
             {
-                GameWindow = main.MainWindowHandle;
+                if (GameWindow != main.MainWindowHandle) HandOver(GameWindow = main.MainWindowHandle);
                 if (main.Id != pid) Admin.Send("fps " + (pid = main.Id));
             }
             foreach (var x in ps) x.Dispose();

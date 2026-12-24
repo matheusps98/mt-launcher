@@ -17,7 +17,7 @@ static class Program
         if (!first) { global::Main.Tell(Shortcut.Show); return 0; } // já aberto: traz a janela para a frente
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.Dark); // barra de título escura
-        Application.Run(new Main());
+        Application.Run(new Main(args.Contains("--big")));
         return 0;
     }
 }
@@ -35,7 +35,7 @@ class Main : Form
     long lastProgress;
     FormWindowState before;
 
-    public Main()
+    public Main(bool big)
     {
         Text = "MT Launcher";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -46,6 +46,7 @@ class Main : Form
         Controls.Add(web);
         Load += async (_, _) =>
         {
+            Big(big || lib.C.BigStart);
             try { await Start(); }
             catch (WebView2RuntimeNotFoundException)
             {
@@ -90,12 +91,41 @@ class Main : Form
             case Shortcut.VolumeUp or Shortcut.VolumeDown or Shortcut.Mute: Pad.Volume(does); break;
             case Shortcut.Home:
                 Front();
+                Big(true); // quem chamou está com o controle na mão
                 if (name == "") break;
                 Post(new { ev = "ending" });
                 try { await lib.EndGame(); }
                 catch (InvalidOperationException e) { Post(new { ev = "error", text = e.Message }); }
                 break;
         }
+    }
+
+    bool big;
+    FormWindowState beforeBig;
+    Rectangle boundsBig;
+
+    /// Tela cheia para usar de longe com o controle: a mesma página, ampliada para caber como numa TV.
+    void Big(bool on)
+    {
+        if (on == big) return;
+        big = on;
+        if (on)
+        {
+            beforeBig = WindowState;
+            WindowState = FormWindowState.Normal;
+            boundsBig = Bounds;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = Screen.FromControl(this).Bounds;
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            Bounds = boundsBig;
+            WindowState = beforeBig;
+        }
+        web.ZoomFactor = on ? Math.Max(1, ClientSize.Height * 96.0 / DeviceDpi / 800) : 1;
+        web.Focus();
+        Post(new { ev = "big", on });
     }
 
     void Front()
@@ -245,6 +275,7 @@ class Main : Form
                 lib.Save();
                 if (Pad.AgentOn) Pad.SetAgent(true);
                 break;
+            case "bigStart": lib.C.BigStart = a.GetProperty("on").GetBoolean(); lib.Save(); break;
             case "padAlways": Pad.SetAgent(a.GetProperty("on").GetBoolean()); break;
             case "overlay":
                 var shown = lib.ProfileOf(G());
@@ -257,6 +288,7 @@ class Main : Form
                 return null;
             case "window":
                 if (Str("what") == "quit") Close();
+                else if (Str("what") == "big" || big && Str("what") == "max") Big(!big);
                 else WindowState = Str("what") == "min" ? FormWindowState.Minimized : WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
                 return null;
             case "open":
@@ -315,7 +347,7 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), pad = new { hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
+            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
