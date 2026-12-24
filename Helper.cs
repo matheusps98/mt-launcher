@@ -33,7 +33,7 @@ static class Helper
         var cooler = Cooler.Open();
         using var frames = new FrameTrace();
         using var input = new StreamReader(pipe, leaveOpen: true);
-        await using var output = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
+        var output = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true }; // sem using: descarregar no fim falha se o launcher já fechou
         var ultra = false;
         try
         {
