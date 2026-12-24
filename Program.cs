@@ -63,13 +63,11 @@ class Main : Form
     }
 
     const int PadMessage = 0x8001;
+    bool padOn;
+    long leftAt;
     readonly ManualResetEvent closing = new(false);
     readonly HoldRing ring = new();
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr what, IntPtr value);
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, IntPtr process);
-    [DllImport("user32.dll")] static extern bool AttachThreadInput(int from, int to, bool on);
-    [DllImport("kernel32.dll")] static extern int GetCurrentThreadId();
 
     /// Fala com o launcher que já está aberto.
     public static void Tell(Shortcut does)
@@ -86,8 +84,13 @@ class Main : Form
         switch (does)
         {
             case Shortcut.Show: Front(); break;
-            case Shortcut.Menu: if (jobLive && ActiveForm == this) BackToGame(); else Front(); break;
+            case Shortcut.Menu:
+                if (Environment.TickCount64 - leftAt < 500) break; // a página já atendeu o Menu deste mesmo aperto
+                if (jobLive && ActiveForm == this && WindowState != FormWindowState.Minimized) BackToGame(); else Front();
+                break;
             case Shortcut.Stats: lib.Stats?.Flip(); break;
+            // o navegador só mostra um controle à página depois do primeiro botão
+            case Shortcut.Found: Post(new { ev = "pad", on = padOn = value == 1 }); break;
             case Shortcut.VolumeUp or Shortcut.VolumeDown or Shortcut.Mute: Pad.Volume(does); break;
             case Shortcut.Home:
                 Front();
@@ -132,12 +135,8 @@ class Main : Form
     {
         if (WindowState == FormWindowState.Minimized) WindowState = before;
         if (web.CoreWebView2 is { } core) core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
-        // O Windows só deixa quem está na frente passar a vez, então pega a vez emprestada.
-        int mine = GetCurrentThreadId(), theirs = GetWindowThreadProcessId(GetForegroundWindow(), 0);
-        var lent = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
-        SetForegroundWindow(Handle);
+        Turn.Give(Handle);
         BringToFront();
-        if (lent) AttachThreadInput(mine, theirs, false);
         web.Focus();
     }
 
@@ -276,6 +275,7 @@ class Main : Form
                 if (Pad.AgentOn) Pad.SetAgent(true);
                 break;
             case "bigStart": lib.C.BigStart = a.GetProperty("on").GetBoolean(); lib.Save(); break;
+            case "rumble": _ = Task.Run(Pad.Buzz); break;
             case "padAlways": Pad.SetAgent(a.GetProperty("on").GetBoolean()); break;
             case "overlay":
                 var shown = lib.ProfileOf(G());
@@ -317,7 +317,6 @@ class Main : Form
         if (!on) Activate();
     }
 
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
 
@@ -325,8 +324,9 @@ class Main : Form
     {
         if (lib.GameWindow == 0) return;
         if (IsIconic(lib.GameWindow)) ShowWindow(lib.GameWindow, 9);
-        SetForegroundWindow(lib.GameWindow);
         Playing(true);
+        Turn.Give(lib.GameWindow); // depois de minimizar, senão o Windows devolve a vez ao launcher
+        leftAt = Environment.TickCount64;
     }
 
     string? PickFolder(string title)
@@ -347,7 +347,7 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
+            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
         };
     }

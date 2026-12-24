@@ -3,15 +3,15 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 /// O que o controle pede ao launcher com qualquer programa na frente. Hold leva o quanto já segurou, de 0 a 100.
-enum Shortcut { None, Show, Home, Hold, Menu, Stats, VolumeUp, VolumeDown, Mute }
+enum Shortcut { None, Show, Home, Hold, Menu, Stats, VolumeUp, VolumeDown, Mute, Found }
 
 /// Transforma o estado dos botões em atalhos: Xbox segurado, ou Xbox junto com outro botão.
 class GuideWatch
 {
     const int Guide = 0x400;
     static readonly (int Button, Shortcut Does)[] Combos = [(0x10, Shortcut.Menu), (0x8000, Shortcut.Stats), (0x4000, Shortcut.Mute), (1, Shortcut.VolumeUp), (2, Shortcut.VolumeDown)];
-    long since, repeat;
-    int before, shown;
+    long since, repeat, earlyAt;
+    int before, shown, early;
     bool used; // depois de um atalho, o mesmo aperto não conta como segurar
 
     public (Shortcut Does, int Value) Step(int buttons, long now, int holdMs)
@@ -21,9 +21,14 @@ class GuideWatch
         if ((buttons & Guide) == 0)
         {
             since = 0;
+            if (fresh != 0) (early, earlyAt) = (fresh, now);
             return Ring(0);
         }
-        if (since == 0) (since, used) = (now, (buttons & ~Guide) != 0); // só vale se o Xbox veio primeiro
+        if (since == 0)
+        {
+            (since, used) = (now, (buttons & ~Guide) != 0); // só vale se o Xbox veio primeiro
+            if (now - earlyAt <= 250) fresh |= early & buttons; // ou junto: o outro dedo pode chegar um instante antes
+        }
         foreach (var (button, does) in Combos)
         {
             var held = (buttons & button) != 0 && does is Shortcut.VolumeUp or Shortcut.VolumeDown && now >= repeat;
@@ -57,6 +62,7 @@ static class Pad
     {
         var watch = new GuideWatch?[4];
         long scan = 0;
+        var found = false;
         do
         {
             var now = Environment.TickCount64;
@@ -71,14 +77,17 @@ static class Pad
                 if (does == Shortcut.Home) Buzz(i); // avisa que já pode soltar: perto de 6 s o controle se desliga
                 act(does, value);
             }
+            if (found != watch.Any(w => w != null)) act(Shortcut.Found, (found = !found) ? 1 : 0);
         } while (!stop.WaitOne(watch.Any(w => w != null) ? 30 : 500));
     }
+
+    public static void Buzz() { for (int i = 0; i < 4; i++) Buzz(i); }
 
     static void Buzz(int index)
     {
         var on = new Motors { Left = 30000, Right = 45000 };
         var off = new Motors();
-        XInputSetState(index, ref on);
+        if (XInputSetState(index, ref on) != 0) return;
         Thread.Sleep(280);
         XInputSetState(index, ref off);
     }

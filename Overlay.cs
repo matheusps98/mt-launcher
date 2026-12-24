@@ -226,6 +226,20 @@ class Overlay : Layer
 }
 
 /// Aviso enquanto o botão Xbox está sendo segurado: soltar antes do fim desiste.
+static class Turn
+{
+    [DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+
+    /// O Windows só deixa trocar a janela da frente quem gerou o último clique ou tecla, e o controle não conta.
+    /// Por isso vai antes um movimento de mouse de zero pontos.
+    public static void Give(IntPtr window)
+    {
+        mouse_event(0, 0, 0, 0, 0);
+        SetForegroundWindow(window);
+    }
+}
+
 class HoldRing : Layer
 {
     public void Update(int pct, string text, IntPtr over)

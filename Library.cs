@@ -444,7 +444,6 @@ class Library
     }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
 
@@ -453,7 +452,7 @@ class Library
     {
         var front = GetForegroundWindow();
         GetWindowThreadProcessId(front, out var pid);
-        if (game != 0 && pid == Environment.ProcessId && IsIconic(front)) SetForegroundWindow(game);
+        if (game != 0 && pid == Environment.ProcessId && IsIconic(front)) Turn.Give(game);
     }
 
     // shortcut: acompanha pelo nome do executável; se ele só abrir outro programa, aponte o .exe final em "Trocar executável".
@@ -465,7 +464,7 @@ class Library
             var ps = Process.GetProcessesByName(name);
             if ((ps.FirstOrDefault(x => x.MainWindowHandle != 0) ?? ps.FirstOrDefault()) is { } main)
             {
-                if (GameWindow != main.MainWindowHandle) HandOver(GameWindow = main.MainWindowHandle);
+                HandOver(GameWindow = main.MainWindowHandle);
                 if (main.Id != pid) Admin.Send("fps " + (pid = main.Id));
             }
             foreach (var x in ps) x.Dispose();

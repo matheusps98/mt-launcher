@@ -68,7 +68,7 @@ static class SelfTest
 
     static void Controller()
     {
-        const int guide = 0x400, y = 0x8000, up = 1;
+        const int guide = 0x400, menu = 0x10, y = 0x8000, up = 1;
         // aperta os botões dados por um tempo, lendo a cada 30 ms como no programa
         static List<(Shortcut Does, int Value)> Play(params (int Buttons, int Ms)[] keys)
         {
@@ -87,6 +87,7 @@ static class SelfTest
         Is(Play((guide, 300), (0, 60)).Count == 0, "toque rápido no botão Xbox não faz nada");
         Is(Play((guide, 200), (guide | y, 5500), (0, 60)) is [(Shortcut.Stats, 0)], "Xbox + Y dispara uma vez e não conta como segurar");
         Is(Play((y, 500), (y | guide, 5500)).Count == 0, "botão do jogo apertado antes não vira atalho");
+        Is(Play((menu, 60), (menu | guide, 5500)) is [(Shortcut.Menu, 0)], "Menu e Xbox juntos valem mesmo se o Menu chegar primeiro");
         Is(Play((guide, 100), (guide | up, 700)).Count(x => x.Does == Shortcut.VolumeUp) is >= 3 and <= 5, "volume repete enquanto segura");
     }
 
