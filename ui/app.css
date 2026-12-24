@@ -195,3 +195,5 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
   #sheet[open], #ask[open] { animation: rise .2s var(--ease); }
   @keyframes rise { from { opacity: 0; translate: 0 14px; } }
 }
+
+* { scrollbar-width: thin; scrollbar-color: #33466c transparent; }

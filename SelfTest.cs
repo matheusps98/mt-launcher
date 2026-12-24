@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+
 /// MTLauncher.exe --selftest: sai com 0 se tudo passar.
 static class SelfTest
 {
@@ -8,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -60,6 +64,93 @@ static class SelfTest
         var found = Library.Scan(lib, []).OrderBy(g => g.Name).ToList();
         Is(found.Count == 2 && found[1].Exe == @"bin\Um.exe", "acha um jogo por subpasta e ignora instaladores");
         Is(Library.Scan(Path.Combine(lib, "Dois"), []).Single().Name == "Dois", "aceita a pasta do próprio jogo");
+    }
+
+    static void Machine()
+    {
+        const long s = TimeSpan.TicksPerSecond;
+        List<long> steady = [.. Enumerable.Range(0, 301).Select(i => i * s / 60)], hitch = [.. steady, steady[^1] + s / 10];
+        var (fps, low, ms) = FrameTrace.Measure(steady, steady[^1]);
+        Is(Math.Abs(fps - 60) < 1 && Math.Abs(low - 60) < 1 && ms.Length is >= 29 and <= 32, "60 quadros por segundo são medidos como 60 FPS");
+        Is(FrameTrace.Measure(hitch, hitch[^1]) is var h && h.Low < 30 && h.Ms.Max() > 90, "uma travada aparece no 1% e no gráfico");
+        Is(FrameTrace.Measure(steady, steady[^1] + 5 * s).Fps == 0, "jogo parado não mostra FPS antigo");
+
+        var before = Settings.ActivePlan();
+        try
+        {
+            var plan = Ultra.CreatePlan();
+            Settings.PowerCfg("/setactive " + plan);
+            Is(Ultra.CreatePlan() == Settings.ActivePlan(), "cria e ativa o plano de energia máximo");
+        }
+        finally { Settings.PowerCfg("/setactive " + before); Ultra.DeletePlan(); }
+        Is(!Ultra.PlanExists && Settings.ActivePlan() == before, "devolve o plano que estava ativo e apaga o outro");
+
+        using var other = Process.Start(new ProcessStartInfo("ping", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+        try
+        {
+            var count = Ultra.SlowOthers(@"C:\nenhum-jogo", "nenhum-jogo");
+            var slow = Ultra.IsSlow(other);
+            Ultra.RestoreOthers();
+            Is(count > 0 && slow && !Ultra.IsSlow(other), $"modo econômico liga e desliga em {count} programas");
+        }
+        finally { Ultra.RestoreOthers(); other.Kill(); }
+
+        var m = Stats.Read();
+        Is(m.Ram > 0 && (Library.Gpu().Name == "" || m.GpuTemp is > 0 and < 120), $"lê a máquina: {m}");
+    }
+
+    /// Só roda em terminal de administrador: contador de FPS e ventoinhas de verdade.
+    static void Admin()
+    {
+        if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) { Console.WriteLine("--    sem administrador, FPS e ventoinhas não testados"); return; }
+        using (var trace = new FrameTrace())
+        {
+            trace.Watch(Environment.ProcessId);
+            var real = Present(50, 5000);
+            Thread.Sleep(1200);
+            var (fps, low, _) = trace.Read();
+            Is(real > 0 && Math.Abs(fps - real) < 4, $"FPS medido {fps}, apresentado {real:0.0}, 1% {low}");
+        }
+        if (Cooler.Open() is not { } cooler) { Console.WriteLine("--    este computador não tem o controle térmico da Dell"); return; }
+        int mode = cooler.Mode;
+        Console.WriteLine($"      perfil {mode:X2}, processador {cooler.CpuTemp()} °C, ventoinhas {string.Join(" e ", cooler.Rpm())} rpm");
+        Is(cooler.CpuTemp() > 0 && cooler.Rpm().Length > 0, "lê temperatura e rotação");
+        try
+        {
+            Is(cooler.Max() && cooler.Mode != 0 && cooler.Mode != -1, $"liga o modo mais forte: {cooler.Mode:X2}");
+            Thread.Sleep(8000);
+            Console.WriteLine($"      depois de 8 s, ventoinhas {string.Join(" e ", cooler.Rpm())} rpm");
+        }
+        finally { cooler.Restore(); }
+        Is(cooler.Mode == mode, "devolve o perfil que estava antes");
+    }
+
+    [DllImport("d3d11.dll")] static extern int D3D11CreateDeviceAndSwapChain(IntPtr adapter, int driver, IntPtr software, uint flags, IntPtr levels, uint count, uint sdk, IntPtr about, out IntPtr chain, out IntPtr device, IntPtr level, IntPtr context);
+
+    /// Apresenta quadros num ritmo conhecido, por software, e devolve os FPS reais do último segundo.
+    static unsafe double Present(int fps, int ms)
+    {
+        using var window = new Form { Size = new(320, 200), ShowInTaskbar = false, StartPosition = FormStartPosition.Manual };
+        window.Show();
+        var about = stackalloc uint[18]; // DXGI_SWAP_CHAIN_DESC
+        new Span<uint>(about, 18).Clear();
+        (about[0], about[1], about[4], about[7], about[9], about[10], about[14]) = (320, 200, 28, 1, 0x20, 2, 1);
+        *(IntPtr*)(about + 12) = window.Handle;
+        if (D3D11CreateDeviceAndSwapChain(0, 5, 0, 0, 0, 0, 7, (IntPtr)about, out var chain, out var device, 0, 0) != 0) return 0;
+        var present = (delegate* unmanaged<IntPtr, uint, uint, int>)(*(void***)chain)[8];
+        var clock = Stopwatch.StartNew();
+        List<double> at = [];
+        while (clock.ElapsedMilliseconds < ms)
+        {
+            present(chain, 0, 0);
+            at.Add(clock.Elapsed.TotalSeconds);
+            Application.DoEvents();
+            while (clock.Elapsed.TotalSeconds < at.Count / (double)fps) Thread.Sleep(1);
+        }
+        Marshal.Release(chain);
+        Marshal.Release(device);
+        var last = at.Where(t => t >= at[^1] - 1).ToList();
+        return (last.Count - 1) / (last[^1] - last[0]);
     }
 
     static void Driver()

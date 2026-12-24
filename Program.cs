@@ -10,6 +10,8 @@ static class Program
     static int Main(string[] args)
     {
         if (args.Contains("--selftest")) return SelfTest.Run();
+        if (args.Contains("--helper")) return Helper.Run();
+        if (args.Contains("--install-task")) return Helper.InstallTask();
         using var single = new Mutex(true, "MT Launcher", out var first);
         if (!first) return 0;
         ApplicationConfiguration.Initialize();
@@ -50,6 +52,7 @@ class Main : Form
             }
         };
         FormClosing += (_, _) => { if (jobKind != "play") job?.Cancel(); };
+        FormClosed += (_, _) => { if (jobKind == "play") lib.EndSession(); }; // fechar no meio do jogo também devolve tudo
     }
 
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
@@ -175,6 +178,15 @@ class Main : Form
                     Playing(false);
                 });
             case "cancel": job?.Cancel(); return null;
+            case "overlay":
+                var shown = lib.ProfileOf(G());
+                if (Settings.Get(shown, "ov") == "off") throw new InvalidOperationException("Escolha um formato para ver o exemplo.");
+                using (var example = new Overlay(Settings.Get(shown, "ov"), Settings.Get(shown, "ovpos"), () => lib.Admin.Last, () => Handle))
+                {
+                    example.Show();
+                    await Task.Delay(6000);
+                }
+                return null;
             case "window":
                 if (Str("what") == "quit") Close();
                 else WindowState = Str("what") == "min" ? FormWindowState.Minimized : WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;

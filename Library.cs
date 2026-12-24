@@ -50,6 +50,7 @@ class Library
 
     public Config C;
     public readonly Art Art = new(ArtDir);
+    public readonly HelperLink Admin = new();
     public readonly string GpuName, DriverVersion;
     public readonly int GpuGen;
 
@@ -59,6 +60,7 @@ class Library
         C = File.Exists(File_) ? JsonSerializer.Deserialize<Config>(File.ReadAllText(File_))! : new();
         (GpuName, DriverVersion) = Gpu();
         GpuGen = Generation(GpuName);
+        if (C.RestorePlan != "") Ultra.RestoreAfterCrash();
         RestorePlan();
     }
 
@@ -108,6 +110,7 @@ class Library
     {
         if (C.RestorePlan == "") return;
         Settings.PowerCfg("/setactive " + C.RestorePlan);
+        Ultra.DeletePlan();
         C.RestorePlan = "";
         Save();
     }
@@ -331,55 +334,98 @@ class Library
             : g.LastDriver == DriverVersion ? "Cache aproveitado, driver igual ao da última vez"
             : $"O driver mudou de {g.LastDriver} para {DriverVersion}: o jogo vai recompilar shaders");
 
-        long gb = long.Parse(Settings.Get(p, "ram"));
-        if (gb == 0) report("ram", "skip", "Desligada neste perfil");
-        else if (OnSystemDrive(exe)) report("ram", "skip", "Desnecessária, o jogo está no SSD");
-        else
-        {
-            // Além de metade da RAM livre, o próprio jogo expulsaria o que foi lido.
-            var budget = Math.Min(gb * GB, (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory / 2);
-            report("ram", "run", "Listando os arquivos no HD", 0);
-            var read = await Task.Run(() => Preload(g.Root, budget, (d, t, bps) => report("ram", "run", $"{Gb(d)} de {Gb(t)}, {bps / (1 << 20):0} MB/s", (double)d / t), skipPreload));
-            report("ram", "ok", $"{Gb(read)} do jogo já na memória");
-        }
-
-        var plan = Settings.Get(p, "plan");
         try
         {
-            if (plan != "" && Settings.ActivePlan() is var before && before != plan)
+            await Boost(g, p, exe, report);
+            long gb = long.Parse(Settings.Get(p, "ram"));
+            if (gb == 0) report("ram", "skip", "Desligada neste perfil");
+            else if (OnSystemDrive(exe)) report("ram", "skip", "Desnecessária, o jogo está no SSD");
+            else
             {
-                C.RestorePlan = before;
-                Save();
-                Settings.PowerCfg("/setactive " + plan);
+                // Além de metade da RAM livre, o próprio jogo expulsaria o que foi lido.
+                var budget = Math.Min(gb * GB, (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory / 2);
+                report("ram", "run", "Listando os arquivos no HD", 0);
+                var read = await Task.Run(() => Preload(g.Root, budget, (d, t, bps) => report("ram", "run", $"{Gb(d)} de {Gb(t)}, {bps / (1 << 20):0} MB/s", (double)d / t), skipPreload));
+                report("ram", "ok", $"{Gb(read)} do jogo já na memória");
             }
+
             report("start", "run", "Abrindo o jogo");
             try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! })?.Dispose(); }
             catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
             g.LastDriver = DriverVersion;
             Save();
-            await Follow(Path.GetFileNameWithoutExtension(exe), Settings.Get(p, "prio") == "alta", report);
+            await Follow(Path.GetFileNameWithoutExtension(exe), p, report);
         }
-        finally { RestorePlan(); }
+        finally { EndSession(); }
+    }
+
+    /// Deixa o Windows por conta do jogo. EndSession desfaz tudo o que for ligado aqui.
+    async Task Boost(Game g, Profile p, string exe, Report report)
+    {
+        bool ultra = Settings.Get(p, "ultra") == "on", stats = Settings.Get(p, "ov") != "off";
+        var plan = Settings.Get(p, "plan");
+        if (!ultra && !stats && plan == "") { report("system", "skip", "Sem mudanças neste perfil"); return; }
+        report("system", "run", "Preparando o Windows");
+        List<string> done = [], missing = [];
+        var admin = (ultra || stats) && await Admin.Connect();
+        if (!admin) missing.Add("sem a permissão de administrador, FPS e ventoinhas ficam de fora");
+        try
+        {
+            if (ultra && plan == "") plan = await Task.Run(Ultra.CreatePlan);
+            if (plan != "" && Settings.ActivePlan() is var before)
+            {
+                C.RestorePlan = before; // também marca que há o que desfazer se o launcher cair
+                Save();
+                Settings.PowerCfg("/setactive " + plan);
+                done.Add(ultra ? "energia no máximo" : "plano de energia trocado");
+            }
+        }
+        catch (InvalidOperationException e) { missing.Add(e.Message.TrimEnd('.')); }
+        if (ultra)
+        {
+            Admin.Send("ultra on");
+            if (admin && await Admin.Until(s => s.Ultra, 4000)) done.Add("ventoinhas no modo mais forte");
+            if (await Task.Run(() => Ultra.SlowOthers(Path.GetDirectoryName(exe)!, Path.GetFileNameWithoutExtension(exe))) is > 0 and var n) done.Add($"{n} programas em modo econômico");
+        }
+        if (Ultra.OnBattery) missing.Add("o notebook está na bateria, ligue na tomada para ter o desempenho máximo");
+        var text = string.Join(", ", done.Concat(missing));
+        report("system", missing.Count > 0 ? "warn" : "ok", text == "" ? "Pronto" : char.ToUpper(text[0]) + text[1..]);
+    }
+
+    public void EndSession()
+    {
+        Admin.Send("ultra off");
+        Ultra.RestoreOthers();
+        RestorePlan();
     }
 
     // shortcut: acompanha pelo nome do executável; se ele só abrir outro programa, aponte o .exe final em "Trocar executável".
-    static async Task Follow(string name, bool high, Report report)
+    async Task Follow(string name, Profile p, Report report)
     {
+        IntPtr window = 0;
+        var pid = 0;
         bool Running()
         {
             var ps = Process.GetProcessesByName(name);
+            if ((ps.FirstOrDefault(x => x.MainWindowHandle != 0) ?? ps.FirstOrDefault()) is { } main)
+            {
+                window = main.MainWindowHandle;
+                if (main.Id != pid) Admin.Send("fps " + (pid = main.Id));
+            }
             foreach (var x in ps) x.Dispose();
             return ps.Length > 0;
         }
         for (int i = 0; i < 60 && !Running(); i++) await Task.Delay(500);
         if (!Running()) { report("start", "warn", "O jogo fechou logo depois de abrir"); return; }
         var note = "";
-        if (high)
+        if (Settings.Get(p, "prio") == "alta")
             foreach (var x in Process.GetProcessesByName(name))
                 using (x)
                     try { x.PriorityClass = ProcessPriorityClass.High; }
                     catch (Exception e) when (e is Win32Exception or InvalidOperationException) { note = " (o Windows não deixou subir a prioridade)"; }
         report("start", "live", "Jogo aberto" + note);
+        using var overlay = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => window) : null;
+        overlay?.Show();
         while (Running()) await Task.Delay(2000);
         report("start", "ok", "Jogo fechado");
     }

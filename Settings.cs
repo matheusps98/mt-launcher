@@ -31,6 +31,8 @@ static class Settings
         new("aniso", "Imagem", "Anisotrópico", "Deixa o chão e as paredes distantes nítidos. Só age em jogos DirectX 9 a 11.",
             [new("jogo", "Do jogo"), new("16", "16x", [(0x10D2BB16, 1), (0x101E61A9, 16)])]),
 
+        new("ultra", "Desempenho", "Modo ultra desempenho", "Só enquanto o jogo está aberto: energia no máximo, programas em segundo plano nos núcleos econômicos e, nos Dell G e Alienware, ventoinhas no modo mais forte.",
+            [new("on", "Ligado"), new("off", "Desligado")]),
         new("ram", "Desempenho", "Pré-carga na RAM", "Lê parte do jogo do HD para a memória antes de abrir. Não é usada quando o jogo está no SSD.",
             [new("0", "Não"), new("2", "2 GB"), new("4", "4 GB"), new("8", "8 GB")]),
         new("gpu", "Desempenho", "Placa de vídeo", "Em notebook, evita que o jogo abra no vídeo integrado.",
@@ -39,8 +41,12 @@ static class Settings
         new("lat", "Desempenho", "Baixa latência", "Reduz o atraso entre o controle e a tela.",
             [new("jogo", "Do jogo"), new("on", "Ligada", [(0x007BA09E, 1)])]),
         new("prio", "Desempenho", "Prioridade do jogo", "", [new("normal", "Normal"), new("alta", "Alta")]),
-        new("plan", "Desempenho", "Plano de energia", "Vale só enquanto o jogo está aberto. Depois volta o que estava antes.",
-            [new("", "Não mudar"), .. PowerPlans()]),
+        new("plan", "Desempenho", "Plano de energia", "Vale só enquanto o jogo está aberto. No automático, o modo ultra usa o máximo do Windows.",
+            [new("", "Automático"), .. PowerPlans()]),
+
+        new("ov", "Overlay", "Estatísticas por cima do jogo", "Ctrl + Shift + O mostra e esconde. Aparece em janela sem borda e na maioria dos jogos em tela cheia.",
+            [new("linha", "Faixa"), new("bloco", "Bloco"), new("fps", "Só FPS"), new("off", "Desligado")]),
+        new("ovpos", "Overlay", "Posição", "", [new("te", "Esquerda, em cima"), new("tc", "Centro, em cima"), new("td", "Direita, em cima"), new("bd", "Direita, embaixo")]),
 
         new("dlss5", "Experimental", "DLSS 5 (renderização neural)", "Oficial só nas RTX 50. Nas RTX 20 a 40, só age se o jogo tiver um mod de DLSS 5 instalado, e o FPS cai bastante.",
             [new("off", "Desligado"), new("on", "Ligado", [(0x10E41E04, 1), (0x10E41E05, 1), (0x10E41DF8, Latest)])], 20),

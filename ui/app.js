@@ -105,7 +105,7 @@ const empty = () => `<h1>Adicione seus jogos</h1><p>Conecte o HD externo e escol
 const ic = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 function front(g) {
   const busy = S.job.kind !== '', warns = Object.values(live[g.id] ?? {}).filter(s => s.state === 'warn').map(s => s.text);
-  if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Arquivos.`);
+  if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Este jogo.`);
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
   <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
     <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button></div></div></div>`;
@@ -118,17 +118,17 @@ function tags(g) {
   return [
     ['DLSS', 'DLSS', S.gpu.gen < 20 ? 'Indisponível' : label(p, 'dlss')],
     ['Imagem', 'Imagem', value(p, 'fps') === '0' ? 'FPS sem limite' : label(p, 'fps') + ' FPS'],
-    ['Desempenho', 'Desempenho', value(p, 'ram') === '0' ? 'Sem pré-carga' : label(p, 'ram') + ' na RAM'],
+    ['Desempenho', 'Desempenho', value(p, 'ultra') === 'on' ? 'Modo ultra' : value(p, 'ram') === '0' ? 'Normal' : label(p, 'ram') + ' na RAM'],
+    ['Overlay', 'Overlay', label(p, 'ov')],
     ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
-    ['arquivos', 'Arquivos', copying(g) ? copied(g) : !g.found ? 'Não achei' : g.ssd === 'pronta' ? 'No SSD' : g.drive, !g.found],
-    ['shaders', 'Shaders', newDriver(g) ? 'Vão recompilar' : gb(S.cache.bytes), newDriver(g)],
+    ['arquivos', 'Este jogo', copying(g) ? copied(g) : !g.found ? 'Não achei' : g.ssd === 'pronta' ? 'No SSD' : g.drive, !g.found],
+    ['shaders', 'Shaders', newDriver(g) ? 'Recompilar' : gb(S.cache.bytes), newDriver(g)],
     ['controle', 'Controle', pad() ? 'Conectado' : 'Desligado'],
-    ['jogo', 'Este jogo', g.exe.split('\\').pop()],
   ];
 }
 
 // etapas do preparo e até onde cada uma devolve a cor à arte
-const STEPS = [['files', 'Arquivos', .05], ['driver', 'Placa de vídeo', .12], ['shaders', 'Shaders', .18], ['ram', 'Memória', .92], ['start', 'Jogo', 1]];
+const STEPS = [['files', 'Arquivos', .05], ['driver', 'Placa de vídeo', .12], ['shaders', 'Shaders', .16], ['system', 'Sistema', .24], ['ram', 'Memória', .92], ['start', 'Jogo', 1]];
 function preparing(g) {
   const l = live[g.id] ?? {};
   return `<ol class="steps">${STEPS.map(([id, name]) => `<li ${l[id] ? `data-state="${l[id].state}"` : ''}><b>${name}</b><span data-live="${id}">${esc(l[id]?.text ?? '')}</span></li>`).join('')}</ol>
@@ -200,18 +200,20 @@ function settingsSheet(group, g) {
     const off = S.gpu.gen < s.minGen;
     return `<div class="set"><div class="name">${esc(s.label)}</div><p class="dim">${esc(s.help)}</p>${seg(s.key, s.options, off ? s.options[0].v : value(p, s.key), off)}
       ${off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', '') || 'outra marca')}.</p>` : ''}</div>`;
-  }).join('')}`;
+  }).join('')}${group === 'Overlay' ? part('<p class="dim">Mostra FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas. FPS e temperatura do processador precisam da permissão de administrador.</p>', btn('overlay', 'Ver exemplo na tela')) : ''}`;
 }
 const SHEETS = {
   perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
     + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)],
   arquivos: g => {
     const busy = S.job.kind !== '';
-    return ['Arquivos', part(`<p>${!g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
+    return ['Este jogo', part(`<p>${!g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
       + (g.system && !g.ssd ? '' : part(copying(g)
         ? `<p data-live="files">${esc(live[g.id]?.files?.text ?? 'Listando os arquivos')}</p><progress max="1" value="${live[g.id]?.files?.pct ?? 0}"></progress>${btn('cancel', 'Parar cópia')}`
         : `<p>${g.ssd === 'pronta' ? 'O jogo abre da cópia no SSD.' : g.ssd ? 'A cópia no SSD está incompleta, então o jogo ainda abre do HD.' : 'Copiado para o SSD, o jogo carrega bem mais rápido.'} Livre no SSD: ${gb(S.ssdFree)}.</p>
-          <div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', g.ssd ? 'Continuar cópia' : 'Copiar para o SSD', 'btn', busy || !g.found ? 'disabled' : '')}${g.ssd ? btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '') : ''}</div>`))];
+          <div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', g.ssd ? 'Continuar cópia' : 'Copiar para o SSD', 'btn', busy || !g.found ? 'disabled' : '')}${g.ssd ? btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '') : ''}</div>`))
+      + part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
+      + part(`<p>Abre ${esc(g.exe)}</p>`, `<div class="row">${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
   },
   shaders: g => ['Shaders', part(`<p>${newDriver(g) ? 'O driver de vídeo mudou desde a última vez, então o jogo vai recompilar os shaders ao abrir. ' : ''}O driver guarda ${gb(S.cache.bytes)} de shaders prontos, ${S.cache.unlimited ? 'sem limite de tamanho.' : 'e apaga os antigos quando enche.'}</p>`,
     '<p class="dim">Quem compila é o jogo ou o driver. Sem limite, nada precisa ser compilado de novo por falta de espaço.</p>',
@@ -222,11 +224,6 @@ const SHEETS = {
       p ? `<div class="pad">${p.buttons.map((_, i) => `<span data-b="${i}">${BUTTONS[i] ?? i}</span>`).join('')}<span data-s="0">Esq.</span><span data-s="2">Dir.</span></div>${btn('rumble', 'Testar vibração')}` : '')
       + part(`<p>${S.xbox ? `O driver oficial da Microsoft está instalado, versão ${esc(S.xbox)}.` : 'O driver oficial da Microsoft não está instalado. Conecte o controle por cabo e procure nas atualizações opcionais do Windows.'}</p>`,
         `<div class="row">${btn('update', 'Procurar no Windows Update')}${btn('xbox', 'Abrir Acessórios do Xbox', 'btn quiet')}</div>`)];
-  },
-  jogo: g => {
-    const off = S.job.kind ? 'disabled' : '';
-    return ['Este jogo', part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
-      + part(`<p>Abre ${esc(g.exe)}</p>`, `<div class="row">${btn('exe', 'Trocar executável', 'btn', off)}${btn('remove', 'Tirar da lista', 'btn quiet', off)}</div>`)];
   },
 };
 function drawSheet() {
@@ -270,6 +267,7 @@ const actions = {
   dropSsd: async () => await ask('Os saves e arquivos novos voltam para o HD e depois a cópia no SSD é apagada.', 'Apagar do SSD') && work('dropSsd', 'Cópia apagada do SSD.'),
   cancel: () => call('cancel'),
   close: () => $('#sheet').close(),
+  overlay: () => act('overlay', { game: game().id }),
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
   relocate: () => act('relocate', { game: game().id }),
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },

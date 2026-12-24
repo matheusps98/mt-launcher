@@ -41,5 +41,10 @@ Name: "{autoprograms}\MT Launcher"; Filename: "{app}\MTLauncher.exe"
 Name: "{autodesktop}\MT Launcher"; Filename: "{app}\MTLauncher.exe"; Tasks: desktop
 
 [Run]
+; O modo ultra e o FPS precisam de administrador: com a tarefa, o Windows não pergunta a cada jogo
+Filename: "{app}\MTLauncher.exe"; Parameters: "--install-task"; Flags: runhidden
 ; Sem privilégio de administrador, para os jogos não herdarem
 Filename: "{app}\MTLauncher.exe"; Description: "{cm:LaunchProgram,MT Launcher}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/delete /tn ""MT Launcher"" /f"; Flags: runhidden; RunOnceId: "tarefa"
