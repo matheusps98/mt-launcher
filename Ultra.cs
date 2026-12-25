@@ -80,6 +80,14 @@ static class Ultra
         return (long)info.AvailablePhysicalMemory - before;
     }
 
+    /// O mesmo, para os processos do próprio launcher.
+    public static void Trim(IEnumerable<int> ids)
+    {
+        foreach (var id in ids)
+            try { using var p = Process.GetProcessById(id); EmptyWorkingSet(p.Handle); }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException or ArgumentException) { } // já fechado
+    }
+
     public record Heavy(string Id, string Name, long Bytes);
 
     /// Com menos de 6 GB livres, os programas com janela que mais ocupam memória. Os processos de um mesmo programa contam juntos.

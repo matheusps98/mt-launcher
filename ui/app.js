@@ -609,4 +609,4 @@ function poll(now) {
   }
 }
 
-(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); newer = await call('newer'); drawNews(); })();
+(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); if (await call('failing')) toast('O Windows anotou falhas de disco nas últimas 24 horas. Se for o HD dos jogos, confira o cabo e a porta USB e guarde uma cópia do que importa.'); newer = await call('newer'); drawNews(); })();

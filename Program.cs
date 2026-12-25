@@ -142,7 +142,6 @@ class Main : Form
     void Front()
     {
         if (WindowState == FormWindowState.Minimized) WindowState = before;
-        if (web.CoreWebView2 is { } core) core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
         Turn.Give(Handle);
         BringToFront();
         web.Focus();
@@ -317,6 +316,7 @@ class Main : Form
                     await Task.Delay(6000);
                 }
                 return null;
+            case "failing": return lib.C.Games.Any(x => !Library.OnSystemDrive(x.Root)) && await Task.Run(Drives.Failing);
             case "newer": return await update.Find() is { } version ? new { version, auto = Helper.Installed } : null;
             case "upgrade":
                 Idle();
@@ -363,8 +363,21 @@ class Main : Form
     {
         if (on && WindowState != FormWindowState.Minimized) before = WindowState;
         WindowState = on ? FormWindowState.Minimized : before;
-        web.CoreWebView2.MemoryUsageTargetLevel = on ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
-        if (!on) Activate();
+        if (!on) { Activate(); web.Focus(); }
+    }
+
+    /// Com o jogo aberto e o launcher minimizado, a tela dele dorme e devolve a memória. Voltar à janela, por onde for, acorda.
+    protected override async void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (web.CoreWebView2 is not { } core) return;
+        var rest = jobLive && WindowState == FormWindowState.Minimized;
+        if (rest != web.Visible) return;
+        web.Visible = !rest;
+        core.MemoryUsageTargetLevel = rest ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+        if (!rest) { web.Focus(); return; }
+        try { if (await core.TrySuspendAsync()) Ultra.Trim(core.Environment.GetProcessInfos().Select(p => p.ProcessId).Append(Environment.ProcessId)); }
+        catch (Exception x) when (x is InvalidOperationException or System.Runtime.InteropServices.COMException) { } // a janela voltou antes de dormir
     }
 
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);

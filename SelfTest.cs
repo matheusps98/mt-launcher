@@ -429,6 +429,9 @@ static class SelfTest
             Is(count > 0 && slow && !Ultra.IsSlow(other), $"modo econômico liga e desliga em {count} programas");
             other.Refresh();
             var used = other.WorkingSet64;
+            var watch = Stopwatch.StartNew();
+            var failing = Drives.Failing();
+            Is(watch.ElapsedMilliseconds < 5000, $"lê as falhas de disco do Windows em {watch.ElapsedMilliseconds} ms ({(failing ? "há" : "sem")} falhas no último dia)");
             var (free, heavy) = Ultra.Crowd();
             Is(free > 0 && heavy.Length <= 2 && heavy.All(h => h.Bytes > 700L << 20 && h.Name != "" && h.Id != Process.GetCurrentProcess().ProcessName), $"aviso de memória só aponta programas pesados com janela ({heavy.Length} agora)");
             var freed = Ultra.FreeMemory(@"C:\nenhum-jogo");

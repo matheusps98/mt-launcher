@@ -1,3 +1,4 @@
+using System.Diagnostics.Eventing.Reader;
 using System.Runtime.InteropServices;
 
 /// Um HD travado prende quem pergunta algo a ele, às vezes por minutos. Aqui a pergunta vai numa linha à parte e tem hora para acabar.
@@ -26,6 +27,21 @@ static class Drives
         var left = (int)Math.Max(0, ms - (Environment.TickCount64 - last.At));
         await Task.WhenAny(last.Ask, Task.Delay(left));
         return last.Ask.IsCompleted;
+    }
+
+    /// O Windows anotou falhas de disco no último dia: conexão USB reiniciada (129), leitura refeita ou perdida (153 e 51), setor ruim (7) ou disco avisando que vai parar (52).
+    /// O registro não diz de forma confiável qual é o disco: o número dele muda ao reconectar.
+    public static bool Failing()
+    {
+        try
+        {
+            using var log = new EventLogReader(new EventLogQuery("System", PathType.LogName,
+                "*[System[(Provider[@Name='UASPStor'] and EventID=129 or Provider[@Name='disk'] and (EventID=7 or EventID=51 or EventID=52 or EventID=153)) and TimeCreated[timediff(@SystemTime) <= 86400000]]]"));
+            for (int slips = 0; log.ReadEvent() is { } e; e.Dispose())
+                if (e.Id is 7 or 52 || ++slips == 3) return true; // uma ou outra leitura refeita acontece quando o HD acorda
+        }
+        catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { }
+        return false;
     }
 
     /// Lê direto do disco: o que está na memória do Windows responde mesmo com o HD travado.
