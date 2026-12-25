@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 /// Aprende quais arquivos cada jogo lê ao abrir e, na vez seguinte, lê esses arquivos do HD na frente dele, enquanto ele abre.
 /// Não toca no jogo: usa a hora do último acesso, que o Windows anota em cada arquivo.
-/// Medido no God of War num HD USB: 211 dos 33 mil arquivos, e o menu aparece em 70 s em vez de 123 s.
+/// Medido no God of War num HD USB: 211 dos 33 mil arquivos, e o menu aparece uns 5 s antes (70 e 71 s contra 74, 75 e 76 s).
 static class Reads
 {
     // shortcut: pacote maior que isso o jogo lê só em parte, e daqui não dá para saber qual; saber exigiria acompanhar as leituras como administrador
