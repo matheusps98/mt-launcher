@@ -50,6 +50,34 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
     static Copy[] Copies(string store) => !Directory.Exists(store) ? [] :
         [.. new DirectoryInfo(store).GetFiles("*.zip").OrderByDescending(f => f.Name).Select(f => new Copy(f.Name, f.LastWriteTimeUtc, f.Length))];
 
+    static readonly Regex Ours = new(@"^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d-\d{3}\.zip$");
+
+    /// Repete as cópias numa pasta escolhida pela pessoa, como a de um disco na nuvem.
+    public static void Mirror(Game g, string to)
+    {
+        if (to == "") return;
+        if (!Directory.Exists(to)) throw new InvalidOperationException($"Não achei {to}.");
+        Mirror(Store(g), Path.Combine(to, "Saves do MT Launcher", string.Join("", g.Name.Split(Path.GetInvalidFileNameChars())).Trim(' ', '.')));
+    }
+
+    /// Num PC novo, ainda sem nenhuma cópia, traz as que já estão lá.
+    public static void Mirror(string here, string there)
+    {
+        static void Send(string from, string to)
+        {
+            foreach (var copy in Copies(from).Where(c => Ours.IsMatch(c.Name)).Take(Kept).Where(c => !File.Exists(Path.Combine(to, c.Name))))
+            {
+                Directory.CreateDirectory(to);
+                var part = Path.Combine(to, "copiando.part");
+                File.Copy(Path.Combine(from, copy.Name), part, true);
+                File.Move(part, Path.Combine(to, copy.Name));
+            }
+        }
+        if (Copies(here).Length == 0) { Send(there, here); return; }
+        Send(here, there);
+        foreach (var old in Copies(there).Where(c => Ours.IsMatch(c.Name)).Skip(Kept)) File.Delete(Path.Combine(there, old.Name));
+    }
+
     /// Falso se não há save ou se já existe uma cópia igual.
     public bool Keep()
     {

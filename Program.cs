@@ -302,8 +302,18 @@ class Main : Form
                 });
             case "keepSaves":
                 Idle();
-                if (!await Task.Run(() => Saves.Of(G(), lib.RootOf(G())).Keep())) throw new InvalidOperationException(Saves.Copies(G()).Length > 0 ? "Nada mudou desde a última cópia." : "Não achei saves deste jogo.");
+                var kept = await Task.Run(() => Saves.Of(G(), lib.RootOf(G())).Keep());
+                await Second(G());
+                if (!kept) throw new InvalidOperationException(Saves.Copies(G()).Length > 0 ? "Nada mudou desde a última cópia." : "Não achei saves deste jogo.");
                 break;
+            case "savesTo":
+                Idle();
+                if (PickFolder("Escolha a pasta da segunda cópia dos saves") is not { } second) break;
+                lib.C.SavesTo = second;
+                lib.Save();
+                foreach (var g in lib.C.Games.ToList()) await Second(g);
+                break;
+            case "savesToOff": lib.C.SavesTo = ""; lib.Save(); break;
             case "restoreSaves": Idle(); await Task.Run(() => Saves.Of(G(), lib.RootOf(G())).Restore(Str("copy"))); break;
             case "crowd": { var (free, apps) = await Task.Run(Ultra.Crowd); return new { free, apps }; }
             case "closeApp":
@@ -368,11 +378,20 @@ class Main : Form
         return await State();
     }
 
+    async Task Second(Game g)
+    {
+        try { await Task.Run(() => Saves.Mirror(g, lib.C.SavesTo)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { throw new InvalidOperationException("A segunda cópia dos saves não foi feita. " + e.Message); }
+    }
+
     /// Ao fechar o jogo, copia os saves sem fazer ninguém esperar.
     async void KeepSaves(Game g)
     {
+        void Warn(string text) => Post(new { ev = "step", game = g.Id, step = "saves", state = "warn", text });
         try { if (await Task.Run(() => Saves.Of(g, lib.RootOf(g)).Keep())) Post(new { ev = "drives" }); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Post(new { ev = "step", game = g.Id, step = "saves", state = "warn", text = "Os saves não foram copiados. " + e.Message }); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Warn("Os saves não foram copiados. " + e.Message); return; }
+        try { await Second(g); }
+        catch (InvalidOperationException e) { Warn(e.Message); }
     }
 
     static readonly string NvidiaApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe");
@@ -438,7 +457,7 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
+            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, lib.C.SavesTo, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, x.g.Store, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }

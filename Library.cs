@@ -48,6 +48,7 @@ class Config
     public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
     public bool Compares { get; set; } // já recebeu o perfil "Sem otimização"
     public bool Quiets { get; set; } // e o "Silencioso"
+    public string SavesTo { get; set; } = ""; // pasta da segunda cópia dos saves
     public Dictionary<uint, Speed> Speeds { get; set; } = []; // por número do disco
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
 }

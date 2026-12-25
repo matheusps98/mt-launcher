@@ -67,6 +67,15 @@ static class SelfTest
         var broken = false;
         try { saves.Restore("0.zip"); } catch (InvalidDataException) { broken = true; }
         Is(broken && File.ReadAllText(mine) == "atual" && saves.Keep(), "cópia estragada não mexe no save nem impede as próximas");
+
+        string cloud = Path.Combine(tmp, "nuvem"), here = Path.Combine(tmp, "deste-pc"), other = Path.Combine(tmp, "pc-novo");
+        void Zip(string dir, int day) { Directory.CreateDirectory(dir); File.WriteAllText(Path.Combine(dir, $"2026-01-{day:00} 10-00-00-000.zip"), day.ToString()); }
+        string Days(string dir) => string.Join(" ", Directory.GetFiles(dir).Order().Select(f => Path.GetFileName(f)[8..10]));
+        for (int i = 1; i < 6; i++) Zip(here, i);
+        Saves.Mirror(here, cloud); Zip(here, 9); File.WriteAllText(Path.Combine(cloud, "zz-minha.zip"), "da pessoa"); Saves.Mirror(here, cloud);
+        Is(File.Exists(Path.Combine(cloud, "zz-minha.zip")) && !File.Exists(Path.Combine(cloud, "copiando.part")) && Directory.GetFiles(cloud).Length == 6 && File.ReadAllText(Path.Combine(cloud, "2026-01-09 10-00-00-000.zip")) == "9" && Days(here) == "01 02 03 04 05 09", "segunda cópia: ficam as 5 últimas e o que é da pessoa");
+        Saves.Mirror(other, cloud);
+        Is(Days(other) == "02 03 04 05 09", "PC novo traz as cópias da segunda pasta");
         using (var zip = ZipFile.Open(Path.Combine(store, "9.zip"), ZipArchiveMode.Create)) zip.CreateEntryFromFile(exe, "Documentos/../fora.txt");
         var refused = false;
         try { saves.Restore("9.zip"); } catch (InvalidOperationException) { refused = true; }

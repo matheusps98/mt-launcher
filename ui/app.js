@@ -329,7 +329,9 @@ const SHEETS = {
         btn('speed', measuring ? 'Medindo' : 'Medir velocidade', 'btn', busy || !g.found ? 'disabled' : ''))
       + part('<div class="name">Saves</div>', `<p class="dim">Ao fechar o jogo, o launcher guarda uma cópia dos saves neste PC. Ficam as 5 últimas.</p>`,
         g.saves.length ? `<ul class="copies">${g.saves.map(c => `<li><span>${when(c.at)}</span><span class="dim">${size(c.size)}</span>${btn('restoreSaves', 'Voltar a esta', 'btn quiet', `data-copy="${esc(c.name)}" ${busy || !g.found ? 'disabled' : ''}`)}</li>`).join('')}</ul>` : '<p>Nenhuma cópia ainda.</p>',
-        `<div class="row">${btn('keepSaves', 'Copiar agora', 'btn', busy || !g.found ? 'disabled' : '')}${g.saves.length ? btn('saves', 'Abrir pasta das cópias', 'btn quiet') : ''}</div>`)
+        `<div class="row">${btn('keepSaves', 'Copiar agora', 'btn', busy || !g.found ? 'disabled' : '')}${g.saves.length ? btn('saves', 'Abrir pasta das cópias', 'btn quiet') : ''}</div>`,
+        `<p class="dim">${S.savesTo ? `A segunda cópia, de todos os jogos, fica em ${esc(S.savesTo)}.` : 'Se este PC estragar, essas cópias se perdem junto. Dá para guardar uma segunda em outra pasta, como a do Google Drive.'}</p>
+        <div class="row">${btn('savesTo', S.savesTo ? 'Trocar a segunda pasta' : 'Guardar em outra pasta também', 'btn', busy ? 'disabled' : '')}${S.savesTo ? btn('savesToOff', 'Parar a segunda cópia', 'btn quiet') : ''}</div>`)
       + part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
       + part(`<p>Abre ${esc(g.exe)}${g.store ? `, pela ${g.store.startsWith('steam') ? 'Steam' : 'Epic'}` : ''}</p>`, g.direct ? `<p class="dim">Esse é o programa da Paradox. Dá para abrir o jogo direto, sem passar por ele.${S.gpu.name ? ' Assim o DLSS e o limite de FPS do driver também passam a valer.' : ''}</p>` : '', `<div class="row">${g.direct ? btn('direct', 'Abrir o jogo direto', 'btn', busy ? 'disabled' : '') : ''}${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
   },
@@ -456,6 +458,8 @@ const actions = {
     const g = game(), c = g.saves.find(x => x.name === d.copy);
     if (await ask(`Voltar os saves de ${g.name} para os de ${when(c.at)}? Os de agora viram uma cópia antes, para você poder desfazer.`, 'Voltar os saves')) act('restoreSaves', { game: g.id, copy: c.name }, 'Saves de volta.');
   },
+  savesTo: () => act('savesTo', {}),
+  savesToOff: () => act('savesToOff', {}, 'Parei a segunda cópia. O que já está lá continua lá.'),
   saves: () => call('open', { what: 'saves' }),
   nvidia: () => act('open', { what: 'nvidia' }), update: () => act('open', { what: 'update' }), gamebar: () => act('open', { what: 'gamebar' }), xbox: () => act('open', { what: 'xbox' }),
   newProfile: async () => {

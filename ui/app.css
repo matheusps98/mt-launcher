@@ -78,7 +78,7 @@ p { max-width: 62ch; overflow-wrap: anywhere; } /* o caminho de uma pasta pode n
 #page { grid-area: 2 / 1; z-index: 2; pointer-events: none; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 24px; min-height: 0; width: 53vw; padding: 12px 0 34px var(--edge); }
 #page :is(button, input) { pointer-events: auto; }
 h1 { font: 700 clamp(36px, 5vw, 68px)/1.04 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; text-shadow: 0 2px 24px #060a13; }
-h1 img { display: block; max-width: min(430px, 40vw); max-height: 23vh; filter: drop-shadow(0 3px 18px #060a13d0); }
+h1 img { display: block; max-width: min(430px, 40vw); filter: drop-shadow(0 3px 18px #060a13d0); }
 h2 { font: 600 26px/1.2 var(--display); }
 .launch { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px 30px; }
 .say { color: var(--warn); max-width: 56ch; text-shadow: 0 1px 8px #060a13; }
@@ -119,6 +119,7 @@ h2 { font: 600 26px/1.2 var(--display); }
 .seg button:disabled { opacity: .45; }
 .profile { display: grid; gap: 7px; }
 .profile > span { font-size: 13px; color: var(--fog); }
+.profile .row { gap: 7px 8px; } .profile .seg { display: contents; } /* perfis e botões dividem as mesmas linhas */
 
 /* ---- painel de ajustes ---- */
 #dock { grid-area: 3 / 1; z-index: 2; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 0 calc(var(--edge) - 20px); background: var(--abyss); border-top: 1px solid var(--line); }
@@ -277,7 +278,8 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
 #toast.good { border-color: var(--ok); }
 
 /* com o aviso de memória, em janela baixa o logo do jogo entraria por baixo da barra de título */
-h1:has(~ .crowd) img { max-height: min(23vh, 34vh - 150px); }
+h1 img { max-height: min(23vh, 100vh - 525px); } /* em janela baixa, o logo encolhe para não subir na barra de título */
+h1:has(~ .crowd) img { max-height: min(23vh, 34vh - 156px); }
 body.playing h1 img { max-height: min(23vh, 100vh - 540px); } /* e aqui, por baixo da lista de etapas */
 @media (max-height: 680px) { .crowd ~ .recap { display: none; } }
 @media (max-height: 960px) {
