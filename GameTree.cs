@@ -27,7 +27,7 @@ class GameTree
 
     readonly string root, exe;
     readonly HashSet<int> before = [.. Snapshot().Select(x => x.Id)], family = [];
-    int first;
+    int first = -1; // o zero é um processo do próprio Windows
     Dictionary<int, string> paths = []; // caminho de cada programa do jogo; vazio = não é dele
 
     /// Programas da pasta do jogo que estão abertos agora.

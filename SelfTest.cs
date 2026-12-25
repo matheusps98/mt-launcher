@@ -142,6 +142,23 @@ static class SelfTest
         Is(found.Count == 2 && found[1].Exe == @"bin\Um.exe", "acha um jogo por subpasta e ignora instaladores");
         Is(Library.Scan(Path.Combine(lib, "Dois"), []).Single().Name == "Dois", "aceita a pasta do próprio jogo");
 
+        // Steam e Epic: as anotações que cada uma deixa no disco
+        string steam = Path.Combine(tmp, "Steam"), other = Path.Combine(tmp, "Outro disco"), epic = Path.Combine(tmp, "Epic");
+        void Note(string file, string text) { Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, text); }
+        void App(string where, string id, string name, string dir, int state, bool there = true)
+        {
+            Note(Path.Combine(where, "steamapps", $"appmanifest_{id}.acf"), $"\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{state}\"\n\t\"installdir\"\t\t\"{dir}\"\n}}");
+            if (there) Directory.CreateDirectory(Path.Combine(where, @"steamapps\common", dir));
+        }
+        Note(Path.Combine(steam, @"steamapps\libraryfolders.vdf"), $"\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{steam.Replace(@"\", @"\\")}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{other.Replace(@"\", @"\\")}\"\n\t}}\n\t\"2\"\n\t{{\n\t\t\"path\"\t\t\"{tmp.Replace(@"\", @"\\")}\\\\sumiu\"\n\t}}\n}}");
+        App(steam, "10", "Jogo \\\"A\\\"", "Jogo A", 4); App(other, "20", "Jogo B", "Jogo B", 6); App(other, "30", "Baixando", "Baixando", 1026); App(steam, "40", "Apagado", "Apagado", 4, false); App(steam, "228980", "Redistributables", "Shared", 4);
+        Is(Stores.Steam(steam).Select(f => (f.Name, f.Root, f.Open)).SequenceEqual([("Jogo \"A\"", Path.Combine(steam, @"steamapps\common\Jogo A"), "steam://rungameid/10"), ("Jogo B", Path.Combine(other, @"steamapps\common\Jogo B"), "steam://rungameid/20")]) && !Stores.Steam("").Any(),
+            "Steam: acha os jogos inteiros em todos os discos");
+        void Item(string file, string more) => Note(Path.Combine(epic, file + ".item"), $"{{\"DisplayName\":\"{file}\",\"CatalogNamespace\":\"n\",\"CatalogItemId\":\"c\",\"AppName\":\"a&b\",\"InstallLocation\":\"{lib.Replace(@"\", @"\\")}\\\\Dois\\\\\",{more}}}");
+        Item("Dois", "\"LaunchExecutable\":\"bin/Dois.exe\",\"AppCategories\":[\"public\",\"games\"]"); Item("Extra", "\"LaunchExecutable\":\"\",\"AppCategories\":[\"games\"]"); Item("Programa", "\"LaunchExecutable\":\"x.exe\",\"AppCategories\":[\"software\"]"); Item("Metade", "\"LaunchExecutable\":\"x.exe\",\"AppCategories\":[\"games\"],\"bIsIncompleteInstall\":true"); Note(Path.Combine(epic, "ruim.item"), "{");
+        Is(Stores.Epic(epic).ToList() is [var one] && one == new Stores.Found("Epic", "Dois", Path.Combine(lib, "Dois"), @"bin\Dois.exe", "com.epicgames.launcher://apps/n%3Ac%3Aa%26b?action=launch&silent=true") && !Stores.Epic(epic + "x").Any(),
+            "Epic: acha os jogos e pula extras, programas e downloads pela metade");
+
         // jogo da Paradox: o maior executável é o programa da loja, e a nota ao lado dele diz qual é o jogo
         Exe(@"Tres\Launcher\dowser.exe", 900); Exe(@"Tres\Tres.exe", 10);
         string tres = Path.Combine(lib, "Tres"), note = Path.Combine(tres, "Launcher", "launcher-settings.json"), dowser = Path.Combine(tres, "Launcher", "dowser.exe");
@@ -222,6 +239,8 @@ static class SelfTest
         }
         Is(waited && found && over, $"acompanha o jogo aberto pelo programa da loja (espera {waited}, achou {found}, fechou {over})");
         Is(new GameTree(tmp, Path.Combine(tmp, "x.exe")) is var none && none.Mine.Length == 0 && !none.Outside, "sem jogo aberto não acompanha nada");
+        none.Look();
+        Is(none.Main(0) is null, "esperando a loja, não confunde um programa do Windows com o jogo");
     }
 
     static void Matches(string tmp)

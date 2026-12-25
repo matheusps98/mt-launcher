@@ -33,6 +33,7 @@ class Game
     public long Played { get; set; } // segundos com o jogo na frente, somando todas as partidas
     public DateTime? LastPlayed { get; set; }
     public bool Favorite { get; set; }
+    public string Store { get; set; } = ""; // endereço que pede à Steam ou à Epic para abrir o jogo
 }
 
 /// Leitura de um disco em MB/s: a última medida e a melhor de todas.
@@ -188,6 +189,22 @@ class Library
         return found.Count;
     }
 
+    /// Jogos da Steam e da Epic que ainda não estão na lista.
+    public List<Stores.Found> InStores()
+    {
+        var known = C.Games.Select(g => g.Root).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. Stores.All().Where(f => !known.Contains(f.Root))];
+    }
+
+    public async Task<int> AddStores()
+    {
+        var found = await Task.Run(() => InStores().Select(f => (f, exe: f.Exe is { } own && File.Exists(Path.Combine(f.Root, own)) ? Path.Combine(f.Root, own) : Pick(f.Root))).Where(x => x.exe != null)
+            .Select(x => new Game { Name = x.f.Name, Root = x.f.Root, Exe = Path.GetRelativePath(x.f.Root, x.exe!), Size = SizeOf(x.f.Root), Store = x.f.Open }).ToList());
+        C.Games.AddRange(found);
+        Save();
+        return found.Count;
+    }
+
     public static List<Game> Scan(string folder, HashSet<string> known)
     {
         var roots = Exes(folder, 0).Length > 0 ? [folder] : Directory.GetDirectories(folder);
@@ -205,6 +222,7 @@ class Library
         var (exe, size) = await Task.Run(() => (File.Exists(Path.Combine(folder, g.Exe)) ? Path.Combine(folder, g.Exe) : Pick(folder), SizeOf(folder)));
         if (exe is null) throw new InvalidOperationException("Não achei um executável de jogo nessa pasta.");
         Forget(g);
+        if (!folder.Equals(g.Root, StringComparison.OrdinalIgnoreCase)) g.Store = ""; // a loja só conhece a pasta dela
         (g.Root, g.Exe, g.Size) = (folder, Path.GetRelativePath(folder, exe), size);
         Save();
     }
@@ -561,8 +579,12 @@ class Library
             if (ahead) Reads.Run(g, budget, DateTime.UtcNow, closed.Token);
             try
             {
-                using var first = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
-                if (first != null) open.Started(first.Id);
+                if (g.Store != "") Process.Start(new ProcessStartInfo(g.Store) { UseShellExecute = true })?.Dispose();
+                else
+                {
+                    using var first = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
+                    if (first != null) open.Started(first.Id);
+                }
             }
             catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
             g.LastDriver = DriverVersion;
@@ -572,7 +594,7 @@ class Library
             var cap = Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit);
             var goal = tuned ? Math.Min(cap, g.Tune!.Goal) : cap; // com nível automático, o jogo também é limitado na meta
             match = (g.Id, new(label, goal), tuned ? g.Tune : null, cap);
-            await Follow(open, match.Value.Log, goal, p, report);
+            await Follow(open, match.Value.Log, goal, g.Store != "" ? 120 : 30, p, report);
         }
         finally { closed.Cancel(); vetting?.Stop.Cancel(); open = null; GameWindow = 0; EndSession(); }
     }
@@ -680,7 +702,7 @@ class Library
 
     // shortcut: se o programa da loja já estava aberto antes, não dá para saber que foi este jogo que o chamou;
     // nesse caso, aponte o .exe do jogo em "Trocar executável".
-    async Task Follow(GameTree game, MatchLog log, int cap, Profile p, Report report)
+    async Task Follow(GameTree game, MatchLog log, int cap, int wait, Profile p, Report report)
     {
         var clock = Stopwatch.StartNew();
         TimeSpan early = TimeSpan.FromMinutes(2), patience = TimeSpan.FromMinutes(10), seen = default;
@@ -710,8 +732,8 @@ class Library
             for (int i = 0; i < 10; i++) { await Task.Delay(100); game.Look(); }
         }
 
-        for (int i = 0; i < 30 && !Running() && !Coming(); i++) await Second();
-        if (pid == 0 && !Coming()) { report("start", "warn", "O jogo fechou logo depois de abrir"); return; }
+        for (int i = 0; i < wait && !Running() && !Coming(); i++) await Second(); // a loja pode precisar abrir e atualizar antes
+        if (pid == 0 && !Coming()) { report("start", "warn", wait > 30 ? "A loja não abriu o jogo" : "O jogo fechou logo depois de abrir"); return; }
         report("start", "live", "Jogo aberto" + note);
         using var overlay = Stats = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow, cap) : null;
         overlay?.Show();

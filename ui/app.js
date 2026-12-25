@@ -78,16 +78,18 @@ async function act(m, a, done) {
   draw();
 }
 async function refresh() { S = await call('state'); draw(); }
-function ask(text, yes) {
+// true, false ou, se a pessoa só fechar a pergunta, undefined
+function ask(text, yes, no = 'Voltar') {
   const d = $('#ask'), id = gameId;
   d.querySelector('p').textContent = text;
   d.querySelector('[value=yes]').textContent = yes;
+  d.querySelector('[value=no]').textContent = no;
   d.returnValue = '';
   d.showModal();
   return new Promise(r => d.onclose = () => {
     // o navegador devolve o foco à lâmina de antes, e o foco escolhe o jogo
     if (!sheet && document.activeElement.closest('#track')) { select(id); target()?.focus({ preventScroll: true }); }
-    r(d.returnValue === 'yes');
+    r(d.returnValue ? d.returnValue === 'yes' : undefined);
   });
 }
 $('#ask').onclick = e => e.target.value && $('#ask').close(e.target.value);
@@ -172,7 +174,9 @@ function draw() {
   if (now === document.body || !shown(now)) ([...(modal() ?? document).querySelectorAll('button:enabled')].find(b => JSON.stringify(b.dataset) === key && shown(b)) ?? target())?.focus({ preventScroll: true, focusVisible });
 }
 
-const empty = () => `<h1>Adicione seus jogos</h1><p>Conecte o HD externo e escolha a pasta onde os jogos ficam. Cada subpasta vira um jogo.</p><div class="launch">${btn('add', 'Escolher pasta', 'play')}</div>`;
+let stores = []; // jogos da Steam e da Epic que ainda não estão na lista
+const storeText = () => `${stores.length} ${stores.length > 1 ? 'jogos' : 'jogo'} da ${[...new Set(stores.map(s => s.from))].join(' e da ')}`;
+const empty = () => `<h1>Adicione seus jogos</h1><p>${stores.length ? `Achei ${storeText()} neste PC. Também dá para escolher a pasta de um HD externo.` : 'Conecte o HD externo e escolha a pasta onde os jogos ficam. Cada subpasta vira um jogo.'}</p><div class="launch">${btn('add', stores.length ? 'Adicionar jogos' : 'Escolher pasta', 'play')}</div>`;
 
 const ic = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 function front(g) {
@@ -263,7 +267,9 @@ function drawGames(g) {
     return b;
   });
   let add = track.querySelector('[data-act=add]');
-  if (!add) { add = document.createElement('button'); add.className = 'blade add'; add.dataset.act = 'add'; add.innerHTML = '<span class="foot"><i></i>Adicionar jogos</span>'; }
+  if (!add) { add = document.createElement('button'); add.className = 'blade add'; add.dataset.act = 'add'; }
+  const offer = `<span class="foot"><i></i>Adicionar jogos${stores.length ? `<span class="mark good">Achei ${storeText()}</span>` : ''}</span>`;
+  if (add.html !== offer) add.innerHTML = add.html = offer;
   row.push(add);
   for (const [id, b] of blades) if (!row.includes(b)) { watch.unobserve(b); blades.delete(id); near.delete(id); }
   if (row.length !== track.children.length || row.some((b, i) => b !== track.children[i])) track.replaceChildren(...row);
@@ -315,7 +321,7 @@ const SHEETS = {
   arquivos: g => {
     const busy = S.job.kind !== '';
     return ['Este jogo', part(`<p>${g.stuck ? `O disco ${g.root.slice(0, 2)} ainda não respondeu.` : !g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
-      + (g.system && !g.ssd ? '' : part(copying(g)
+      + (g.store || g.system && !g.ssd ? '' : part(copying(g)
         ? `<p data-live="files">${esc(live[g.id]?.files?.text ?? 'Listando os arquivos')}</p><progress max="1" value="${live[g.id]?.files?.pct ?? 0}"></progress>${btn('cancel', 'Parar cópia')}`
         : `<p>${g.ssd === 'pronta' ? 'O jogo abre da cópia no SSD.' : g.ssd ? 'A cópia no SSD está incompleta, então o jogo ainda abre do HD.' : 'Copiado para o SSD, o jogo carrega bem mais rápido.'} Livre no SSD: ${gb(S.ssdFree)}.</p>
           <div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', g.ssd ? 'Continuar cópia' : 'Copiar para o SSD', 'btn', busy || !g.found ? 'disabled' : '')}${g.ssd ? btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '') : ''}</div>`))
@@ -325,7 +331,7 @@ const SHEETS = {
         g.saves.length ? `<ul class="copies">${g.saves.map(c => `<li><span>${when(c.at)}</span><span class="dim">${size(c.size)}</span>${btn('restoreSaves', 'Voltar a esta', 'btn quiet', `data-copy="${esc(c.name)}" ${busy || !g.found ? 'disabled' : ''}`)}</li>`).join('')}</ul>` : '<p>Nenhuma cópia ainda.</p>',
         `<div class="row">${btn('keepSaves', 'Copiar agora', 'btn', busy || !g.found ? 'disabled' : '')}${g.saves.length ? btn('saves', 'Abrir pasta das cópias', 'btn quiet') : ''}</div>`)
       + part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
-      + part(`<p>Abre ${esc(g.exe)}</p>`, g.direct ? `<p class="dim">Esse é o programa da Paradox. Dá para abrir o jogo direto, sem passar por ele.${S.gpu.name ? ' Assim o DLSS e o limite de FPS do driver também passam a valer.' : ''}</p>` : '', `<div class="row">${g.direct ? btn('direct', 'Abrir o jogo direto', 'btn', busy ? 'disabled' : '') : ''}${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
+      + part(`<p>Abre ${esc(g.exe)}${g.store ? `, pela ${g.store.startsWith('steam') ? 'Steam' : 'Epic'}` : ''}</p>`, g.direct ? `<p class="dim">Esse é o programa da Paradox. Dá para abrir o jogo direto, sem passar por ele.${S.gpu.name ? ' Assim o DLSS e o limite de FPS do driver também passam a valer.' : ''}</p>` : '', `<div class="row">${g.direct ? btn('direct', 'Abrir o jogo direto', 'btn', busy ? 'disabled' : '') : ''}${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
   },
   shaders: g => ['Shaders', part(`<p>${newDriver(g) ? 'O driver de vídeo mudou desde a última vez, então o jogo vai recompilar os shaders ao abrir. ' : ''}O driver guarda ${gb(S.cache.bytes)} de shaders prontos, ${S.cache.unlimited ? 'sem limite de tamanho.' : 'e apaga os antigos quando enche.'}</p>`,
     '<p class="dim">Quem compila é o jogo ou o driver. Sem limite, nada precisa ser compilado de novo por falta de espaço.</p>',
@@ -391,7 +397,12 @@ function onStep({ game: id, step, state, text, pct }) {
 const actions = {
   add: async () => {
     const old = new Set(S.games.map(g => g.id));
-    await act('add', {});
+    stores = await call('stores');
+    const names = stores.map(s => s.name), more = names.length - 5;
+    const mine = stores.length > 0 && await ask(`Achei ${storeText()} neste PC: ${more > 1 ? `${names.slice(0, 5).join(', ')} e mais ${more}` : names.join(', ')}.`, names.length > 1 ? 'Adicionar todos' : 'Adicionar', 'Escolher uma pasta');
+    if (mine === undefined) return;
+    await act(mine ? 'addStores' : 'add', {});
+    if (mine) { stores = await call('stores'); draw(); }
     const fresh = S.games.filter(g => !old.has(g.id));
     if (!fresh.length) return;
     select(fresh[0].id);
@@ -624,4 +635,4 @@ function poll(now) {
   }
 }
 
-(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); if (await call('failing')) toast('O Windows anotou falhas de disco nas últimas 24 horas. Se for o HD dos jogos, confira o cabo e a porta USB e guarde uma cópia do que importa.'); look(); })();
+(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); if (await call('failing')) toast('O Windows anotou falhas de disco nas últimas 24 horas. Se for o HD dos jogos, confira o cabo e a porta USB e guarde uma cópia do que importa.'); look(); stores = await call('stores'); draw(); })();
