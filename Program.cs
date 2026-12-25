@@ -225,6 +225,9 @@ class Main : Form
         Game G() => lib.Find(Str("game"));
         void Idle() { if (job != null) throw new InvalidOperationException("Espere a tarefa atual terminar."); }
 
+        // Com um jogo aberto não adianta: ao fechar, ele grava os ajustes dele por cima. Nesse caso volta na próxima vez que abrir.
+        async Task Settle() { if (job == null) await Task.Run(lib.SettleQuality); }
+
         switch (method)
         {
             case "state": break;
@@ -243,17 +246,19 @@ class Main : Form
                 break;
             case "rename": if (Str("name").Trim() is { Length: > 0 } n && n != G().Name) { G().Name = n; lib.Art.Forget(G().Id); lib.Save(); } break;
             case "remove": Idle(); lib.Remove(G()); break;
-            case "useProfile": G().ProfileId = Str("profile"); lib.Save(); break;
+            case "useProfile": G().ProfileId = Str("profile"); lib.Save(); await Settle(); break;
             case "saveProfile":
                 var p = a.GetProperty("profile").Deserialize<Profile>(Json)!;
                 var at = lib.C.Profiles.FindIndex(x => x.Id == p.Id);
                 if (at < 0) lib.C.Profiles.Add(p); else lib.C.Profiles[at] = p;
                 lib.Save();
+                await Settle();
                 break;
             case "deleteProfile":
                 if (lib.C.Profiles.Count == 1) throw new InvalidOperationException("Mantenha pelo menos um perfil.");
                 lib.C.Profiles.RemoveAll(x => x.Id == Str("profile"));
                 lib.Save();
+                await Settle();
                 break;
             case "cache": Library.SetCacheUnlimited(a.GetProperty("on").GetBoolean()); break;
             case "matches": return lib.History.Of(Str("game"));
@@ -366,7 +371,7 @@ class Main : Form
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

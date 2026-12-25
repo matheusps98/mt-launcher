@@ -175,6 +175,7 @@ dialog::backdrop { background: #03060cc9; backdrop-filter: blur(5px); }
 .set { padding-top: 22px; }
 :is(.set, .part) .name { font: 600 18px/1.4 var(--display); }
 .set .dim { margin-bottom: 10px; }
+.level { margin-top: 10px; }
 .locked { margin-top: 8px; color: var(--warn); }
 .part { padding-top: 18px; }
 .part + .part { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 22px; }
@@ -254,6 +255,11 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
 #toast { inset: 62px 24px auto auto; max-width: 440px; padding: 13px 20px; border: 0; border-left: 4px solid var(--warn); background: var(--lift); color: var(--ice); box-shadow: 0 12px 40px #000a; }
 #toast.good { border-color: var(--ok); }
 
+@media (max-height: 760px) {
+  .steps { gap: 9px; min-height: 0; }
+  .steps li { display: flex; align-items: baseline; gap: 14px; }
+  .steps b { flex: none; width: 104px; font-size: 16px; }
+}
 @media (max-width: 1180px) {
   :root { --edge: 34px; }
   #dock { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -262,7 +268,7 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
   .play { height: 56px; min-width: 176px; font-size: 22px; }
   #page { gap: 16px; padding-bottom: 22px; width: 62vw; }
   #track { --open: calc(60px + max(66vw, 100vw - var(--rest) * var(--step))); }
-  .steps { gap: 8px; min-height: 270px; }
+  .steps { gap: 8px; min-height: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn::before, .play::before, .seg button::before, .cell::before { transition: background-color .12s, box-shadow .12s; }

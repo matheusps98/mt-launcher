@@ -170,7 +170,7 @@ function tags(g) {
   const p = profileOf(g), on = S.settings.filter(s => s.group === 'Experimental' && value(p, s.key) === 'on' && S.gpu.gen >= s.minGen).map(s => s.label.replace(/ \(.*| mais nova/, ''));
   return [
     ['DLSS', 'DLSS', S.gpu.gen < 20 ? 'Indisponível' : label(p, 'dlss')],
-    ['Imagem', 'Imagem', value(p, 'fps') === '0' ? 'FPS sem limite' : label(p, 'fps') + ' FPS'],
+    ['Imagem', 'Imagem', tuning(g) && g.tune ? 'Nível ' + g.tune.name : value(p, 'fps') === '0' ? 'FPS sem limite' : label(p, 'fps') + ' FPS'],
     ['Desempenho', 'Desempenho', value(p, 'ultra') === 'on' ? 'Modo ultra' : value(p, 'ram') === '0' ? 'Normal' : label(p, 'ram') + ' na RAM'],
     ['Overlay', 'Overlay', label(p, 'ov')],
     ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
@@ -181,7 +181,7 @@ function tags(g) {
 }
 
 // etapas do preparo e até onde cada uma devolve a cor à arte
-const STEPS = [['files', 'Arquivos', .05], ['driver', 'Placa de vídeo', .12], ['shaders', 'Shaders', .16], ['system', 'Sistema', .24], ['ram', 'Memória', .92], ['start', 'Jogo', 1]];
+const STEPS = [['files', 'Arquivos', .05], ['quality', 'Qualidade', .08], ['driver', 'Placa de vídeo', .12], ['shaders', 'Shaders', .16], ['system', 'Sistema', .24], ['ram', 'Memória', .92], ['start', 'Jogo', 1]];
 function preparing(g) {
   const l = live[g.id] ?? {};
   return `<ol class="steps">${STEPS.map(([id, name]) => `<li ${l[id] ? `data-state="${l[id].state}"` : ''}><b>${name}</b><span data-live="${id}">${esc(l[id]?.text ?? '')}</span></li>`).join('')}</ol>
@@ -252,6 +252,10 @@ function drawGames(g) {
 // ---- modais ----
 const part = (...html) => `<div class="part">${html.join('')}</div>`;
 
+// o launcher está cuidando da qualidade deste jogo?
+const tuning = g => g.tunable && value(profileOf(g), 'tune') !== '0';
+const tuneNote = g => !g.tunable ? `<p class="locked">Por enquanto, só God of War e Batman: Arkham Knight. ${esc(g.name)} abre com os ajustes dele.</p>`
+  : !tuning(g) ? '' : `<p class="level">${g.tune?.goal === +value(profileOf(g), 'tune') ? esc(g.tune.note || `Nível ${g.tune.name}. Jogue pelo menos 2 minutos e o launcher mede se está certo.`) : 'O nível é escolhido quando você apertar Jogar.'}</p>${g.tuned ? btn('untune', 'Voltar aos ajustes originais', 'btn quiet') : ''}`;
 function settingsSheet(group, g) {
   const p = profileOf(g);
   return `<p class="dim">Perfil ${esc(p.name)}. Vale para todos os jogos que usam este perfil, na próxima vez que você apertar Jogar.</p>
@@ -259,7 +263,7 @@ function settingsSheet(group, g) {
   ${S.settings.filter(s => s.group === group).map(s => {
     const off = S.gpu.gen < s.minGen;
     return `<div class="set"><div class="name">${esc(s.label)}</div><p class="dim">${esc(s.help)}</p>${seg(s.key, s.options, off ? s.options[0].v : value(p, s.key), off)}
-      ${off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', '') || 'outra marca')}.</p>` : ''}</div>`;
+      ${off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', '') || 'outra marca')}.</p>` : ''}${s.key === 'tune' ? tuneNote(g) : ''}</div>`;
   }).join('')}${group === 'Overlay' ? part('<p class="dim">Mostra FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas. FPS e temperatura do processador precisam da permissão de administrador.</p>', btn('overlay', 'Ver exemplo na tela')) : ''}`;
 }
 // Xbox One S branco, visto de frente
@@ -371,6 +375,12 @@ const actions = {
   cancel: () => call('cancel'),
   close: () => $('#sheet').close(),
   cap: d => { const p = profileOf(game()); p.values.fps = d.cap; act('saveProfile', { profile: p }, `Limite de ${d.cap} FPS ligado. Vale na próxima partida.`); },
+  untune: async () => {
+    const p = profileOf(game());
+    p.values.tune = '0';
+    await act('saveProfile', { profile: p });
+    toast(game().tuned ? 'Os ajustes originais voltam na próxima vez que o jogo abrir com o HD conectado.' : 'Ajustes originais do jogo de volta.', !game().tuned);
+  },
   overlay: () => act('overlay', { game: game().id }),
   big: () => call('window', { what: 'big' }),
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),

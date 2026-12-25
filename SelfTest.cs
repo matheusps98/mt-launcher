@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Upgrade(); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -166,6 +166,42 @@ static class SelfTest
         Is(again.Count == 30 && again[0].Seconds == 134 && again[0].Line.SequenceEqual(m.Line), "guarda as 30 últimas partidas");
         File.WriteAllText(file, "{quebrado");
         Is(new History(file).Of("a").Count == 0 && File.Exists(file + ".ruim"), "histórico estragado não impede de abrir");
+    }
+
+    static void Quality(string tmp)
+    {
+        // o começo dos arquivos de verdade, com comentário, acento e a mesma chave em outra seção
+        string root = Path.Combine(tmp, "jogos"), gow = Path.Combine(root, "gow", "GoW.exe"), ini = Path.Combine(root, "gow", "settings.ini"), kept = Path.Combine(tmp, "originais", "a.ini");
+        string bat = Path.Combine(root, "bat", "Binaries", "Win64", "BatmanAK.exe"), sys = Path.Combine(root, "bat", "BmGame", "Config", "BmSystemSettings.ini");
+        const string before = "[Settings]\r\nMonitor=0\r\nDLSSQuality=Balanced          ; Values: Off, Performance\r\nFSRQuality=Off                ; Values: Off\r\nRenderScale=100\r\nPreset=Original               ; Valores é\r\nTextureQuality=High           ; Values: Min\r\nShadowQuality=Ultra";
+        Directory.CreateDirectory(Path.GetDirectoryName(ini)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(sys)!);
+        File.WriteAllText(ini, before);
+        var tune = new Tune { Goal = 60, Level = 0 };
+        Pc intel = new(0, 0), dell = new(6, 30);
+        Tuner.Apply(gow, kept, tune, intel);
+        var low = File.ReadAllText(ini);
+        Is(low.Contains("FSRQuality=Performance                ; Values: Off") && low.Contains("DLSSQuality=Off          ;") && low.Contains("TextureQuality=Min ") && low.EndsWith("ShadowQuality=Low") && low.Contains("Valores é"), "vídeo integrado: nível mínimo com FSR, sem mexer no resto do arquivo");
+        tune.Level = 3;
+        Tuner.Apply(gow, kept, tune, dell);
+        Is(File.ReadAllText(ini) is var high && high.Contains("DLSSQuality=Quality") && high.Contains("FSRQuality=Off") && high.Contains("TextureQuality=High"), "placa RTX: nível alto com DLSS");
+        File.WriteAllText(ini, File.ReadAllText(ini).Replace("Monitor=0", "Monitor=1")); // o jogador mudou outra coisa no meio
+        Tuner.Restore(gow, kept);
+        Is(File.ReadAllText(ini) == before.Replace("Monitor=0", "Monitor=1") && !File.Exists(kept), "devolve os ajustes originais e mantém o que o jogador mudou");
+
+        File.WriteAllText(sys, "[SystemSettings]\r\nMaxFPS=30.000000\r\nMotionBlur=True\r\nMotionBlurPause=True\r\nTextureResolution=2\r\nDefaultMaxFPS=30.000000\r\n\r\n[SystemSettingsMobile]\r\nMotionBlur=True\r\nMaxFPS=30.000000\r\n");
+        Tuner.Apply(bat, kept, new() { Goal = 90, Level = 2 }, new(2, 0));
+        Is(File.ReadAllText(sys) == "[SystemSettings]\r\nMaxFPS=90.000000\r\nMotionBlur=True\r\nMotionBlurPause=True\r\nTextureResolution=0\r\nDefaultMaxFPS=30.000000\r\n\r\n[SystemSettingsMobile]\r\nMotionBlur=True\r\nMaxFPS=30.000000\r\n", "Batman: solta o limite de FPS, texturas cabem na placa e as outras seções ficam iguais");
+        Is(Tuner.For(@"C:\x\GOW.EXE") != null && Tuner.For("outro.exe") is null, "só ajusta jogos que conhece");
+
+        static Match Played(int fps, int low, int seconds = 300) => new(DateTime.Now, seconds, seconds, "x", fps, low, 0, 0, 0, 5, [20, fps, fps, null, fps, fps], []);
+        static (int Level, int Top) After(int level, int fps, int low, int top = 4, int cap = 120, int seconds = 300) { var t = new Tune { Goal = 60, Level = level, Top = top }; Tuner.Learn(t, Played(fps, low, seconds), cap); return (t.Level, t.Top); }
+        Is(After(3, 48, 40) == (2, 2) && After(3, 30, 20) == (1, 2) && After(0, 20, 10) == (0, 0), "abaixo da meta desce, e bem abaixo desce dois");
+        Is(After(2, 103, 85) == (3, 4) && After(2, 60, 58) == (3, 4) && After(2, 60, 40) == (2, 4) && After(2, 65, 50) == (2, 4), "com folga sobe; no limite, só se ficou liso");
+        Is(After(2, 103, 85, top: 2) == (2, 2), "não volta a um nível que já ficou pesado");
+        Is(After(3, 40, 38, cap: 40) == (4, 4) && After(3, 20, 10, seconds: 119) == (3, 4), "não culpa o jogo pelo limite de FPS nem por partida curta");
+        Is(Tuner.Start(intel, 60) == 0 && Tuner.Start(dell, 60) == 3 && Tuner.Start(dell, 90) == 2 && Tuner.Start(new(12, 40), 60) == 4, "começa pelo tamanho da placa");
+        Is(Tuner.Hz() >= 24 && Tuner.Vram() >= 0, $"lê a tela ({Tuner.Hz()} Hz) e a memória da placa ({Tuner.Vram():0.0} GB)");
     }
 
     static void Upgrade()

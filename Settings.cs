@@ -11,7 +11,8 @@ record Setting(string Key, string Group, string Label, string Help, Opt[] Option
 
 static class Settings
 {
-    const uint SrOn = 0x10E41E01, SrMode = 0x10AFB768, SrModel = 0x10E41DF3, Latest = 0x00FFFFFF;
+    public const uint SrMode = 0x10AFB768;
+    const uint SrOn = 0x10E41E01, SrModel = 0x10E41DF3, Latest = 0x00FFFFFF;
     static Opt Mode(string v, string label, uint mode) => new(v, label, [(SrOn, 1), (SrMode, mode)]);
     static Opt Fps(uint n) => new(n.ToString(), n.ToString(), [(0x10835002, n)]);
 
@@ -22,6 +23,8 @@ static class Settings
         new("model", "DLSS", "Modelo", "O K tem ótima imagem e pesa menos nas RTX 20 e 30. O mais novo pode custar FPS nelas.",
             [new("jogo", "Do jogo"), new("k", "K", [(SrOn, 1), (SrModel, 11)]), new("novo", "Mais novo", [(SrOn, 1), (SrModel, Latest)])], 20),
 
+        new("tune", "Imagem", "Otimizar para este PC", "O launcher muda a qualidade do jogo até ele alcançar este FPS e vai acertando a cada partida. Os ajustes originais ficam guardados.",
+            [new("0", "Não mexer"), .. new[] { 30, 40, 60, 90, 120 }.Select(n => new Opt(n.ToString(), $"{n} FPS"))]),
         new("vsync", "Imagem", "V-Sync", "Desligado dá mais FPS e menos atraso, mas a imagem pode cortar.",
             [new("jogo", "Do jogo"), new("off", "Desligado", [(0x00A879CF, 0x08416747)]), new("on", "Ligado", [(0x00A879CF, 0x47814940)])]),
         new("fps", "Imagem", "Limite de FPS", "Um limite que a placa sempre alcança deixa o jogo mais liso e o notebook mais frio.",
@@ -70,7 +73,11 @@ static class Settings
         new() { Id = "fps", Name = "Mais FPS", Values = new() { ["dlss"] = "perf", ["model"] = "k", ["vsync"] = "off", ["tex"] = "perf", ["ram"] = "4", ["gpu"] = "nvidia", ["power"] = "max", ["lat"] = "on", ["prio"] = "alta" } },
         new() { Id = "equilibrado", Name = "Equilibrado", Values = new() { ["dlss"] = "bal", ["model"] = "k", ["ram"] = "4", ["gpu"] = "nvidia", ["lat"] = "on" } },
         new() { Id = "qualidade", Name = "Mais qualidade", Values = new() { ["dlss"] = "qual", ["model"] = "novo", ["tex"] = "hq", ["aniso"] = "16", ["ram"] = "4", ["gpu"] = "nvidia", ["power"] = "max" } },
+        Plain(),
     ];
+
+    /// Para medir quanto o launcher ajuda: nada ligado, só a mesma placa e as estatísticas.
+    public static Profile Plain() => new() { Id = "puro", Name = "Sem otimização", Values = new() { ["ultra"] = "off", ["gpu"] = "nvidia" } };
 
     public static string PowerCfg(string args)
     {

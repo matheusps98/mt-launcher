@@ -41,8 +41,10 @@ function advice(m, g) {
   const p = profileOf(g), say = [], caps = S.settings.find(s => s.key === 'fps').options.map(o => +o.v);
   if (!m.fps) say.push('<p>O FPS não foi medido. Ele depende da permissão de administrador e do modo ultra ou do overlay ligado.</p>');
   if (m.free < 1) say.push(`<p>A memória livre chegou a ${num(m.free, 1)} GB. Feche o navegador e outros programas pesados antes de jogar.</p>`);
+  if (m.profile.includes(', nível ') && g.tune?.note) say.push(`<p>${esc(g.tune.note)}</p>`);
+  else if (m.fps && g.tunable && !tuning(g) && p.id !== 'puro') say.push(`<p>O launcher pode acertar a qualidade de ${esc(g.name)} para este PC: você escolhe o FPS, e ele muda sombras, texturas e efeitos até chegar lá.</p><button data-sheet="Imagem" class="btn">Escolher o FPS</button>`);
   const cap = caps.findLast(c => c && c <= (m.fps + m.low) / 2);
-  if (m.fps && m.low < m.fps * .9 && value(p, 'fps') === '0' && cap)
+  if (m.fps && !tuning(g) && m.low < m.fps * .9 && value(p, 'fps') === '0' && cap)
     say.push(`<p>O FPS varia bastante. Um limite de ${cap} deve deixar o jogo mais liso e a placa mais fria. Vale para todos os jogos do perfil ${esc(p.name)}.</p>${btn('cap', `Limitar em ${cap} FPS`, 'btn', `data-cap="${cap}"`)}`);
   return say.length ? part('<div class="name">O que dá para melhorar</div>', ...say) : '';
 }
@@ -59,7 +61,7 @@ function matches(g) {
 // Média de cada perfil, pesada pelo tempo jogado.
 function byProfile(all) {
   const groups = Object.entries(Object.groupBy(all.filter(m => m.fps), m => m.profile));
-  if (groups.length < 2) return '';
+  if (groups.length < 2) return groups.length && S.profiles.some(p => p.id === 'puro') ? part('<div class="name">Quanto o launcher ajuda?</div><p class="dim">Jogue o mesmo trecho uma vez com o perfil Sem otimização e outra com o seu. A comparação aparece aqui.</p>') : '';
   const rows = groups.map(([name, list]) => {
     const time = list.reduce((t, m) => t + m.seconds, 0), mean = key => list.reduce((t, m) => t + m[key] * m.seconds, 0) / time;
     return { name, time, fps: mean('fps'), low: mean('low'), stutters: mean('stutters') };

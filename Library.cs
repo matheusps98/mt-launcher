@@ -25,6 +25,7 @@ class Game
     public string LastDriver { get; set; } = "";
     public List<uint> Touched { get; set; } = []; // ajustes do driver que este launcher mudou
     public bool GpuPref { get; set; }
+    public Tune? Tune { get; set; }
 }
 
 class Config
@@ -34,6 +35,7 @@ class Config
     public string SsdRoot { get; set; } = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "LauncherSSD");
     public bool BigStart { get; set; } // abrir já em Big Picture
     public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
+    public bool Compares { get; set; } // já recebeu o perfil "Sem otimização"
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
 }
 
@@ -57,6 +59,7 @@ class Library
     public readonly History History = new(Path.Combine(Data, "history.json"));
     public readonly string GpuName, DriverVersion;
     public readonly int GpuGen;
+    readonly Pc pc;
 
     public Library()
     {
@@ -64,6 +67,9 @@ class Library
         C = File.Exists(File_) ? JsonSerializer.Deserialize<Config>(File.ReadAllText(File_))! : new();
         (GpuName, DriverVersion) = Gpu();
         GpuGen = Generation(GpuName);
+        pc = new(Math.Round(Tuner.Vram(), 1), GpuGen);
+        if (!C.Compares && C.Profiles.All(p => p.Id != "puro")) C.Profiles.Add(Settings.Plain());
+        C.Compares = true;
         if (C.RestorePlan != "") Ultra.RestoreAfterCrash();
         RestorePlan();
     }
@@ -166,6 +172,7 @@ class Library
     {
         var rel = Path.GetRelativePath(RootOf(g), exe);
         if (rel.StartsWith("..") || Path.IsPathRooted(rel)) throw new InvalidOperationException("O executável precisa estar dentro da pasta do jogo.");
+        RestoreQuality(g);
         Forget(g);
         g.Exe = rel;
         Save();
@@ -174,6 +181,7 @@ class Library
     public void Remove(Game g)
     {
         if (g.Ssd != "") throw new InvalidOperationException("Apague primeiro a cópia no SSD, para seus saves voltarem ao HD.");
+        try { RestoreQuality(g); } catch (Exception e) when (Unreachable(e)) { } // sem o HD não há onde devolver
         Forget(g);
         Art.Forget(g.Id);
         History.Forget(g.Id);
@@ -272,6 +280,51 @@ class Library
 
     static string Gb(long b) => (b / (double)GB).ToString("0.0", new System.Globalization.CultureInfo("pt-BR")) + " GB";
 
+    // ---- qualidade do jogo ----
+
+    static string Originals(Game g) => Path.Combine(Data, "originais", g.Id + ".ini");
+    static bool Unreachable(Exception e) => e is IOException or UnauthorizedAccessException or InvalidOperationException;
+    public static bool Tuned(Game g) => File.Exists(Originals(g));
+
+    bool RestoreQuality(Game g)
+    {
+        if (!Tuned(g)) return false;
+        Tuner.Restore(ExePath(g), Originals(g));
+        return true;
+    }
+
+    /// Devolve os ajustes originais dos jogos cujo perfil não mexe mais neles. Com o HD desconectado, fica para quando o jogo abrir.
+    public void SettleQuality()
+    {
+        foreach (var g in C.Games.Where(g => Tuned(g) && Settings.Get(ProfileOf(g), "tune") == "0").ToList())
+            try { RestoreQuality(g); } catch (Exception e) when (Unreachable(e)) { }
+    }
+
+    /// Deixa o jogo no nível certo para este computador. True se foi o launcher que escolheu a qualidade.
+    bool Quality(Game g, Profile p, string exe, Report report)
+    {
+        var goal = int.Parse(Settings.Get(p, "tune"));
+        try
+        {
+            if (goal == 0) report("quality", RestoreQuality(g) ? "ok" : "skip", "Ajustes do próprio jogo");
+            else if (Tuner.For(exe) is null) report("quality", "skip", "Este jogo ainda não tem ajuste automático");
+            else
+            {
+                if (g.Tune?.Goal != goal || g.Tune.Pc != pc.ToString()) g.Tune = new() { Goal = goal, Level = Tuner.Start(pc, goal), Pc = pc.ToString() };
+                Tuner.Apply(exe, Originals(g), g.Tune, pc);
+                Save();
+                report("quality", "ok", $"Nível {g.Tune.Name}, mirando {goal} FPS");
+                return true;
+            }
+        }
+        catch (Exception e) when (Unreachable(e))
+        {
+            report("quality", "warn", (e is FileNotFoundException or DirectoryNotFoundException ? "O jogo ainda não criou o arquivo de ajustes. Ele abre como está, e na próxima vez o launcher ajusta"
+                : "Não deu para mudar a qualidade: " + e.Message.TrimEnd('.')) + ".");
+        }
+        return false;
+    }
+
     // ---- jogar ----
 
     void ApplyDriver(Game g, Dictionary<uint, uint> want)
@@ -327,12 +380,15 @@ class Library
         if (!await Task.Run(() => File.Exists(exe))) throw new InvalidOperationException($"Não achei {exe}. Conecte o HD ou aponte a nova pasta do jogo.");
         report("files", "ok", g.Ssd == "pronta" ? "Abrindo da cópia no SSD" : "Abrindo de " + g.Root);
 
+        var tuned = await Task.Run(() => Quality(g, p, exe, report));
         try
         {
             var want = Settings.Driver(p, GpuGen);
+            if (tuned) want.Remove(Settings.SrMode); // o nível já escolhe o modo do DLSS no próprio jogo
             if (GpuName != "") ApplyDriver(g, want);
             SetGpuPref(g, Settings.Get(p, "gpu") == "nvidia");
-            report("driver", "ok", $"Perfil {p.Name}: {want.Count} ajustes gravados no driver");
+            if (GpuName == "") report("driver", "skip", "Sem placa NVIDIA, os ajustes de driver ficam de fora");
+            else report("driver", "ok", $"Perfil {p.Name}: {want.Count} ajustes gravados no driver");
         }
         catch (InvalidOperationException e) { report("driver", "warn", e.Message + ". O jogo abre sem os ajustes do driver."); }
 
@@ -365,8 +421,9 @@ class Library
             catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
             g.LastDriver = DriverVersion;
             Save();
-            var limit = Settings.Get(p, "fps");
-            match = (g.Id, new(limit == "0" ? p.Name : $"{p.Name}, até {limit} FPS"));
+            var limit = int.Parse(Settings.Get(p, "fps"));
+            var label = p.Name + (limit == 0 ? "" : $", até {limit} FPS") + (tuned ? $", nível {g.Tune!.Name}" : "");
+            match = (g.Id, new(label), tuned ? g.Tune : null, Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit));
             await Follow(open, match.Value.Log, p, report);
         }
         finally { open = null; GameWindow = 0; EndSession(); }
@@ -406,7 +463,7 @@ class Library
     }
 
     GameTree? open;
-    (string Game, MatchLog Log)? match;
+    (string Game, MatchLog Log, Tune? Tune, int Cap)? match;
     public IntPtr GameWindow { get; private set; }
     public Overlay? Stats { get; private set; }
 
@@ -438,7 +495,12 @@ class Library
         RestorePlan();
         if (match is not { } played) return;
         match = null;
-        if (played.Log.Finish() is { } done) History.Add(played.Game, done);
+        if (played.Log.Finish() is not { } done) return;
+        History.Add(played.Game, done);
+        if (played.Tune is not { } tune) return;
+        if (Ultra.OnBattery) tune.Note = "Na bateria o notebook rende menos, então esta partida não mudou o nível.";
+        else Tuner.Learn(tune, done, played.Cap);
+        Save();
     }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

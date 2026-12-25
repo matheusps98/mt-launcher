@@ -10,7 +10,8 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 
 ## O que ele faz ao apertar Jogar
 
-- **Perfis:** Mais FPS, Equilibrado e Mais qualidade, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
+- **Perfis:** Mais FPS, Equilibrado, Mais qualidade e Sem otimização, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
+- **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War e Batman: Arkham Knight.
 - **Pré-carga:** lê parte do jogo do HD para a memória antes de abrir.
 - **Shaders:** avisa quando um driver novo vai forçar a recompilação e pode tirar o limite do cache do driver.
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
@@ -21,6 +22,17 @@ Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia 
 ## Ao fechar o jogo
 
 O relatório da partida abre sozinho: FPS médio, 1% mais lento, travadas, temperaturas e memória livre, com um gráfico do começo ao fim e o que dá para melhorar. A ficha Partidas guarda as 30 últimas de cada jogo e compara os perfis. Conta só o tempo com o jogo na frente, e partidas com menos de um minuto ficam de fora.
+
+## Otimizar para este PC
+
+Fica em Ajustes > Imagem e vem desligado. São cinco níveis, de Mínimo a Máximo.
+
+- O primeiro nível sai da memória da placa de vídeo. Depois, quem decide é a medição: se a partida ficou abaixo do FPS escolhido, a próxima abre um ou dois níveis abaixo; se sobrou desempenho, um acima. Partidas com menos de 2 minutos ou na bateria não contam.
+- Com placa RTX usa DLSS. Nas outras, inclusive vídeo integrado, usa FSR.
+- Só muda ajustes que o menu do jogo também muda, no arquivo do próprio jogo. Os originais ficam guardados e voltam quando você escolhe "Não mexer".
+- Um jogo que exige mais do que o computador tem continua pesado até no nível Mínimo.
+
+Para saber quanto o launcher ajuda, jogue o mesmo trecho com o perfil Sem otimização e depois com o seu. A ficha Partidas compara os dois.
 
 ## Com o controle
 
