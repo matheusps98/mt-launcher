@@ -61,6 +61,7 @@ class Main : Form
                 Close();
             }
         };
+        Drives.Back += () => { if (IsHandleCreated) BeginInvoke(() => Post(new { ev = "drives" })); };
         Pad.HoldMs = lib.C.PadHold;
         var window = Handle; // a leitura do controle roda fora da janela e só manda mensagens para ela
         new Thread(() => Pad.Listen(closing, (does, value) => PostMessage(window, PadMessage, (int)does, value))) { IsBackground = true }.Start();
@@ -281,7 +282,18 @@ class Main : Form
                         if (state == "live") { jobLive = true; BeginInvoke(() => Playing(true)); }
                     });
                     Playing(false);
+                    KeepSaves(G());
                 });
+            case "keepSaves":
+                Idle();
+                if (!await Task.Run(() => Saves.Of(G(), lib.RootOf(G())).Keep())) throw new InvalidOperationException(Saves.Copies(G()).Length > 0 ? "Nada mudou desde a última cópia." : "Não achei saves deste jogo.");
+                break;
+            case "restoreSaves": Idle(); await Task.Run(() => Saves.Of(G(), lib.RootOf(G())).Restore(Str("copy"))); break;
+            case "crowd": { var (free, apps) = await Task.Run(Ultra.Crowd); return new { free, apps }; }
+            case "closeApp":
+                if (await Task.Run(Ultra.Crowd) is var crowd && crowd.Apps.Any(x => x.Id == Str("app"))) await Ultra.CloseApp(Str("app"));
+                return null;
+            case "vet": { var g = G(); if (job == null) lib.Vet(g, pct => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => Post(new { ev = "vet", game = g.Id, pct })); }); return null; }
             case "cancel": job?.Cancel(); return null;
             case "end":
                 await lib.EndGame();
@@ -327,6 +339,7 @@ class Main : Form
                     "update" => "ms-settings:windowsupdate-optionalupdates",
                     "release" => Updater.Page,
                     "gamebar" => "ms-settings:gaming-gamebar",
+                    "saves" => Directory.CreateDirectory(Path.Combine(Library.Data, "saves")).FullName,
                     "xbox" => "ms-windows-store://pdp/?ProductId=9NBLGGH30XJ3", // Acessórios do Xbox
                     var x => throw new InvalidOperationException("Atalho desconhecido: " + x),
                 }) { UseShellExecute = true })?.Dispose();
@@ -334,6 +347,13 @@ class Main : Form
             default: throw new InvalidOperationException("Comando desconhecido: " + method);
         }
         return await State();
+    }
+
+    /// Ao fechar o jogo, copia os saves sem fazer ninguém esperar.
+    async void KeepSaves(Game g)
+    {
+        try { if (await Task.Run(() => Saves.Of(g, lib.RootOf(g)).Keep())) Post(new { ev = "drives" }); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Post(new { ev = "step", game = g.Id, step = "saves", state = "warn", text = "Os saves não foram copiados. " + e.Message }); }
     }
 
     static readonly string NvidiaApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe");
@@ -367,9 +387,12 @@ class Main : Form
     async Task<object> State()
     {
         var games = lib.C.Games.Select(g => (g, exe: lib.ExePath(g))).ToList();
+        var quiet = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // discos que não respondem
+        await Task.WhenAll(games.SelectMany(x => new[] { x.exe, Path.Combine(x.g.Root, x.g.Exe) }).DistinctBy(Path.GetPathRoot).ToList().Select(async f => { if (!await Drives.Answers(f)) quiet.Add(Path.GetPathRoot(f)!); }));
+        bool Stuck(string path) => quiet.Contains(Path.GetPathRoot(path)!);
         // Um HD parado pode levar segundos para responder, então nada disso roda na janela.
         var (seen, cache, unlimited, xbox, free) = await Task.Run(() => (
-            games.Select(x => (Found: File.Exists(x.exe), Drive: Drive(x.g.Root))).ToList(),
+            games.Select(x => (Found: !Stuck(x.exe) && File.Exists(x.exe), Drive: Stuck(x.g.Root) ? $"{x.g.Root[..2]} sem resposta" : Drive(x.g.Root))).ToList(),
             Library.ShaderCache(), lib.GpuName != "" && Library.CacheUnlimited(), Library.XboxDriver(),
             new DriveInfo(Path.GetPathRoot(lib.C.SsdRoot)!).AvailableFreeSpace));
         return new
@@ -377,12 +400,13 @@ class Main : Form
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 
     static string Drive(string root)
     {
+        if (root.StartsWith(@"\\")) return "Rede"; // pasta compartilhada não tem letra
         var d = new DriveInfo(Path.GetPathRoot(root)!);
         return d.IsReady ? d.VolumeLabel == "" ? $"Disco {d.Name[..2]}" : $"{d.VolumeLabel} ({d.Name[..2]})" : $"{d.Name[..2]} desconectado";
     }

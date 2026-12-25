@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 
@@ -12,7 +13,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); SaveCopies(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -29,6 +30,46 @@ static class SelfTest
         Is(Art.PickApp(found, "god-of-war") == 2 && Art.PickApp(found, "GoW") == 1 && Art.PickApp("""{"items":[]}""", "x") is null, "arte da Steam: nome idêntico ganha do primeiro resultado");
         Is(Settings.Driver(p, 30) is var d && d[0x10AFB768] == 0 && d[0x10E41DF3] == 11 && d[0x10E41E01] == 1, "modo e modelo do DLSS convivem");
         Is(Settings.PowerPlans().Any(x => x.V == Settings.ActivePlan()), "plano de energia ativo está na lista");
+    }
+
+    static void SaveCopies(string tmp)
+    {
+        string game = Path.Combine(tmp, "saves", "jogo"), docs = Path.Combine(tmp, "saves", "docs"), store = Path.Combine(tmp, "saves", "copias");
+        string Put(string path, string text, int minutes) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, text); File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(minutes)); return path; }
+        var exe = Put(Path.Combine(game, "Duelo.exe"), "", -60);
+        File.SetCreationTimeUtc(exe, DateTime.UtcNow.AddMinutes(-60));
+        Put(Path.Combine(game, "Content", "save_icon.dds"), "da instalação", -90);
+        var inside = Put(Path.Combine(game, "SaveData", "1.dat"), "dentro", -30);
+        var mine = Put(Path.Combine(docs, "Produtora", "O Duelo", "Saved", "SaveGames", "1.sav"), "antigo", -30);
+        Put(Path.Combine(docs, "Produtora", "O Duelo", "Saved", "Logs", "1.log"), "registro", -30);
+        Put(Path.Combine(docs, "Produtora", "O Duelo 2", "Saves", "1.sav"), "de outro jogo", -30);
+        var saves = new Saves(store, game, exe, ["O Duelo", "x"], [("Documentos", docs)]);
+        string[] Kept() => Directory.Exists(store) ? [.. Directory.GetFiles(store).Order()] : [];
+        Is(saves.Find().Values.Select(f => f.FullName).Order().SequenceEqual(new[] { inside, mine }.Order()), "acha só os saves deste jogo");
+        Is(saves.Keep() && !saves.Keep() && Kept().Length == 1, "copia os saves uma vez, e de novo só se mudarem");
+        var first = Kept()[0];
+        for (int i = 0; i < 5; i++)
+        {
+            Put(mine, "novo " + i, 1 + i); // no futuro, porque a data da cópia é a de agora
+            saves.Keep();
+        }
+        Is(Kept().Length == 5 && !File.Exists(first), "ficam as 5 últimas cópias");
+        Put(mine, "estragado", 9);
+        saves.Restore(Path.GetFileName(Kept()[0]));
+        Is(File.ReadAllText(mine) == "novo 0" && File.ReadAllText(inside) == "dentro", "save de volta, mesmo sendo a cópia mais antiga");
+        saves.Restore(Path.GetFileName(Kept()[^1]));
+        Is(File.ReadAllText(mine) == "estragado" && Kept().Length == 5, "dá para desfazer a volta");
+        string Inside(string copy) { using var zip = ZipFile.OpenRead(copy); using var text = new StreamReader(zip.Entries.First(e => e.Name == "1.sav").Open()); return text.ReadToEnd(); }
+        Is(Kept().Any(c => Inside(c) == "novo 0"), "desfazer também guarda o que estava no lugar, mesmo com data antiga");
+        File.WriteAllText(Path.Combine(store, "0.zip"), "cópia estragada");
+        Put(mine, "atual", 10);
+        var broken = false;
+        try { saves.Restore("0.zip"); } catch (InvalidDataException) { broken = true; }
+        Is(broken && File.ReadAllText(mine) == "atual" && saves.Keep(), "cópia estragada não mexe no save nem impede as próximas");
+        using (var zip = ZipFile.Open(Path.Combine(store, "9.zip"), ZipArchiveMode.Create)) zip.CreateEntryFromFile(exe, "Documentos/../fora.txt");
+        var refused = false;
+        try { saves.Restore("9.zip"); } catch (InvalidOperationException) { refused = true; }
+        Is(refused && !File.Exists(Path.Combine(tmp, "saves", "fora.txt")), "cópia que aponta para fora é recusada");
     }
 
     static void Copy(string tmp)
@@ -52,6 +93,21 @@ static class SelfTest
         var cancelled = false;
         try { Library.CopyNewer(hd, ssd, (_, _, _) => { }, stop.Token); } catch (OperationCanceledException) { cancelled = true; }
         Is(cancelled && !Directory.EnumerateFiles(ssd, "*.launcher-part", SearchOption.AllDirectories).Any(), "cancelar não deixa arquivo pela metade");
+
+        using (File.Open(Path.Combine(hd, "b.bin"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Reads.Vet(hd, Path.Combine(hd, "a.bin"), default); // arquivo preso por outro programa não derruba a passagem
+        File.Open(Path.Combine(hd, "a.bin"), FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
+        Is(true, "a conferência antecipada não deixa arquivo preso");
+
+        using var hung = new ManualResetEvent(false);
+        var woke = new ManualResetEvent(false);
+        Drives.Back += () => woke.Set();
+        Is(Drives.Answers(Path.Combine(hd, "a.bin")).Result && Drives.Answers(Path.Combine(hd, "nao-existe.exe")).Result, "disco que responde, com ou sem o arquivo");
+        var clock = Stopwatch.StartNew();
+        Is(!Drives.Answers("X", 200, () => hung.WaitOne()).Result && !Drives.Answers("X", 200, () => hung.WaitOne()).Result && clock.ElapsedMilliseconds < 1500, "disco travado não prende o launcher");
+        Thread.Sleep((int)Math.Max(0, Drives.Patience + 100 - clock.ElapsedMilliseconds));
+        hung.Set();
+        Is(woke.WaitOne(2000) && Drives.Answers("X", 200, () => { }).Result, "disco que volta a responder avisa a tela");
 
         var opened = DateTime.UtcNow;
         File.SetLastAccessTimeUtc(Path.Combine(hd, "a.bin"), opened.AddMinutes(-5));
@@ -373,6 +429,8 @@ static class SelfTest
             Is(count > 0 && slow && !Ultra.IsSlow(other), $"modo econômico liga e desliga em {count} programas");
             other.Refresh();
             var used = other.WorkingSet64;
+            var (free, heavy) = Ultra.Crowd();
+            Is(free > 0 && heavy.Length <= 2 && heavy.All(h => h.Bytes > 700L << 20 && h.Name != "" && h.Id != Process.GetCurrentProcess().ProcessName), $"aviso de memória só aponta programas pesados com janela ({heavy.Length} agora)");
             var freed = Ultra.FreeMemory(@"C:\nenhum-jogo");
             other.Refresh();
             Is(!other.HasExited && other.WorkingSet64 < used, $"programas parados devolvem memória sem fechar: {freed / (1 << 20)} MB");

@@ -1,6 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const size = b => b < 2 ** 30 ? Math.max(1, Math.round(b / 2 ** 20)) + ' MB' : gb(b);
 const gb = b => (b / 2 ** 30).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB';
 
 // ---- conversa com o programa ----
@@ -16,6 +17,7 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); select(r.id); toast(`Finalizando ${r.name}`, true); } return; }
   if (data.ev === 'pad') { if (S) { S.pad.on = data.on; draw(); } return; }
   if (data.ev === 'update') { getting = data.pct; return drawNews(); }
+  if (data.ev === 'vet') { vetted = data; return drawVet(); }
   if (data.ev === 'big') { if (S) { S.big = data.on; draw(); } return; }
   if (data.ev === 'error') return toast(data.text);
   const w = waiting.get(data.id);
@@ -33,6 +35,17 @@ const newDriver = g => g.lastDriver && g.lastDriver !== S.gpu.driver;
 const playing = () => S.job.kind === 'play' && !S.job.live; // preparando: a tela é só do jogo que vai abrir
 const running = () => S.job.live && S.games.find(g => g.id === S.job.game); // aberto: dá para passear pelos outros
 
+let vetted; // até onde foi a conferência antecipada dos arquivos, e de que jogo
+const vetText = () => vetted?.game === game()?.id && vetted.pct < 1 ? `Adiantando a abertura: ${Math.floor(vetted.pct * 100)}%. Esperar terminar faz o jogo abrir mais rápido.` : '';
+function drawVet() { const v = $('#vet'); if (v) v.textContent = vetText(); } // só o texto: redesenhar a cada aviso perderia cliques
+let crowd; // quem ocupa a memória, quando sobra pouca
+async function count() {
+  if (!S || S.job.kind === 'play') return;
+  const ids = () => crowd?.apps.map(a => a.id).join(), before = ids();
+  crowd = await call('crowd');
+  if (ids() !== before) draw(); // só redesenha se mudou: redesenhar no meio de um clique o perderia
+}
+addEventListener('focus', count); // de volta ao launcher, algo pode ter sido aberto ou fechado
 let newer, getting; // versão nova no GitHub, e quanto dela já baixou
 function drawNews() {
   const b = $('#news'), busy = getting != null;
@@ -157,10 +170,12 @@ const empty = () => `<h1>Adicione seus jogos</h1><p>Conecte o HD externo e escol
 const ic = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 function front(g) {
   const busy = S.job.kind === 'copy', warns = Object.values(live[g.id] ?? {}).filter(s => s.state === 'warn').map(s => s.text);
-  if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Este jogo.`);
+  if (g.stuck) warns.unshift(`O disco ${g.root.slice(0, 2)} ainda não respondeu. Se ele estava em repouso, espere alguns segundos. Se continuar assim, desconecte o cabo, espere 10 segundos e ligue de novo.`);
+  else if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Este jogo.`);
   if (running() === g) return `<p class="now">Jogo aberto</p><div class="launch">${btn('back', key(0) + ic('play') + 'Voltar ao jogo', 'play')}${btn('end', key(1) + 'Finalizar jogo', 'btn end')}</div>`;
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
-  <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', key(0) + ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
+  ${crowd?.apps.length && g.found && !busy ? `<div class="crowd"><p>Só ${gb(crowd.free)} de memória livre. Fechar o que não for usar ajuda o jogo.</p><div class="row">${crowd.apps.map(a => btn('closeApp', `Fechar ${esc(a.name)}<small>${gb(a.bytes)}</small>`, 'btn', `data-app="${esc(a.id)}"`)).join('')}</div></div>` : ''}
+  <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', key(0) + ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}<p id="vet">${vetText()}</p>
     <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button><button data-sheet="analise" class="btn">${ic('analise')}${g.cuts.length ? `Análise: ${g.cuts.length} ${g.cuts.length === 1 ? 'corte' : 'cortes'}` : 'Análise'}</button></div></div></div>${g.last ? recap(g.last) : ''}`;
 }
 
@@ -174,7 +189,7 @@ function tags(g) {
     ['Desempenho', 'Desempenho', value(p, 'ultra') === 'on' ? 'Modo ultra' : value(p, 'ram') === '0' ? 'Normal' : label(p, 'ram') + ' na RAM'],
     ['Overlay', 'Overlay', label(p, 'ov')],
     ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
-    ['arquivos', 'Este jogo', copying(g) ? copied(g) : !g.found ? 'Não achei' : g.ssd === 'pronta' ? 'No SSD' : g.drive, !g.found],
+    ['arquivos', 'Este jogo', copying(g) ? copied(g) : g.stuck ? 'Sem resposta' : !g.found ? 'Não achei' : g.ssd === 'pronta' ? 'No SSD' : g.drive, !g.found],
     ['shaders', 'Shaders', newDriver(g) ? 'Recompilar' : gb(S.cache.bytes), newDriver(g)],
     ['controle', 'Controle', padOn() ? 'Conectado' : 'Desligado'],
   ];
@@ -231,7 +246,7 @@ function drawGames(g) {
   const row = S.games.map(x => {
     let b = blades.get(x.id);
     if (!b) { b = document.createElement('button'); b.className = 'blade'; b.dataset.game = x.id; blades.set(x.id, b); watch.observe(b); }
-    const on = near.has(x.id) || x === g, c = on && cover(x), l = on && logo(x), i = c === false && on && icon(x), mark = running() === x ? 'Jogo aberto' : !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
+    const on = near.has(x.id) || x === g, c = on && cover(x), l = on && logo(x), i = c === false && on && icon(x), mark = running() === x ? 'Jogo aberto' : x.stuck ? 'HD sem resposta' : !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
     const html = (c ? `<img class="pic" src="${c}" alt="">` : '') + `<span class="foot">${i ? `<img class="app" src="${i}" alt="">` : ''}${l ? `<img src="${l}" alt="">` : esc(x.name)}${mark ? `<span class="mark${x.found ? ' good' : ''}">${mark}</span>` : ''}</span>`;
     if (b.html !== html) b.innerHTML = b.html = html;
     b.classList.toggle('off', !x.found);
@@ -290,11 +305,14 @@ const SHEETS = {
   analise: analysisSheet,
   arquivos: g => {
     const busy = S.job.kind !== '';
-    return ['Este jogo', part(`<p>${!g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
+    return ['Este jogo', part(`<p>${g.stuck ? `O disco ${g.root.slice(0, 2)} ainda não respondeu.` : !g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
       + (g.system && !g.ssd ? '' : part(copying(g)
         ? `<p data-live="files">${esc(live[g.id]?.files?.text ?? 'Listando os arquivos')}</p><progress max="1" value="${live[g.id]?.files?.pct ?? 0}"></progress>${btn('cancel', 'Parar cópia')}`
         : `<p>${g.ssd === 'pronta' ? 'O jogo abre da cópia no SSD.' : g.ssd ? 'A cópia no SSD está incompleta, então o jogo ainda abre do HD.' : 'Copiado para o SSD, o jogo carrega bem mais rápido.'} Livre no SSD: ${gb(S.ssdFree)}.</p>
           <div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', g.ssd ? 'Continuar cópia' : 'Copiar para o SSD', 'btn', busy || !g.found ? 'disabled' : '')}${g.ssd ? btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '') : ''}</div>`))
+      + part('<div class="name">Saves</div>', `<p class="dim">Ao fechar o jogo, o launcher guarda uma cópia dos saves neste PC. Ficam as 5 últimas.</p>`,
+        g.saves.length ? `<ul class="copies">${g.saves.map(c => `<li><span>${when(c.at)}</span><span class="dim">${size(c.size)}</span>${btn('restoreSaves', 'Voltar a esta', 'btn quiet', `data-copy="${esc(c.name)}" ${busy || !g.found ? 'disabled' : ''}`)}</li>`).join('')}</ul>` : '<p>Nenhuma cópia ainda.</p>',
+        `<div class="row">${btn('keepSaves', 'Copiar agora', 'btn', busy || !g.found ? 'disabled' : '')}${g.saves.length ? btn('saves', 'Abrir pasta das cópias', 'btn quiet') : ''}</div>`)
       + part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
       + part(`<p>Abre ${esc(g.exe)}</p>`, `<div class="row">${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
   },
@@ -401,6 +419,18 @@ const actions = {
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
   remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
   cache: () => act('cache', { on: !S.cache.unlimited }, S.cache.unlimited ? 'Limite padrão do driver de volta.' : 'O driver não apaga mais shaders antigos.'),
+  closeApp: async d => {
+    $(`[data-app="${CSS.escape(d.app)}"]`).disabled = true;
+    await call('closeApp', { app: d.app });
+    await count();
+    draw(); // se o programa ficou aberto, o botão volta
+  },
+  keepSaves: () => act('keepSaves', { game: game().id }, 'Saves copiados.'),
+  restoreSaves: async d => {
+    const g = game(), c = g.saves.find(x => x.name === d.copy);
+    if (await ask(`Voltar os saves de ${g.name} para os de ${when(c.at)}? Os de agora viram uma cópia antes, para você poder desfazer.`, 'Voltar os saves')) act('restoreSaves', { game: g.id, copy: c.name }, 'Saves de volta.');
+  },
+  saves: () => call('open', { what: 'saves' }),
   nvidia: () => act('open', { what: 'nvidia' }), update: () => act('open', { what: 'update' }), gamebar: () => act('open', { what: 'gamebar' }), xbox: () => act('open', { what: 'xbox' }),
   newProfile: async () => {
     const from = profileOf(game()), copy = { id: crypto.randomUUID(), name: from.name + ' 2', values: { ...from.values } };
@@ -442,11 +472,12 @@ async function work(m, done) {
   if (m === 'play' && !swapping && !modal() && game()?.id === id && game().last && game().last.at !== before) openSheet('partidas');
 }
 let still, stillTimer; // jogo em que a passagem parou: só ele carrega o fundo grande
+const vet = () => still && call('vet', { game: still }); // o antivírus já vai conferindo os arquivos do jogo na tela
 function select(id) {
   if (id === game()?.id || playing()) return;
   gameId = localStorage.game = id;
   clearTimeout(stillTimer);
-  stillTimer = setTimeout(() => { still = game()?.id; draw(); }, 140);
+  stillTimer = setTimeout(() => { still = game()?.id; vet(); draw(); }, 140);
   draw();
 }
 function pass(step) {
@@ -520,11 +551,12 @@ function move(dx, dy) {
   let best, score = Infinity;
   for (const b of all) {
     const r = b.getBoundingClientRect(), [bx, by] = mid(r), along = (bx - x) * dx + (by - y) * dy;
-    const gap = dy ? Math.max(0, r.left - a.right, a.left - r.right) : Math.max(0, r.top - a.bottom, a.top - r.bottom);
-    if (b === from || along < 4 || (dx && gap) || (from.closest('#track') && b.closest('#track')) || (dy && from.closest('.tabs') !== b.closest('.tabs'))) continue; // para cima e para baixo não troca de coluna
+    const gap = dy ? from.closest('.copies') || b.closest('.copies') ? 0 : Math.max(0, r.left - a.right, a.left - r.right) : Math.max(0, r.top - a.bottom, a.top - r.bottom);
+    if (b === from || along < 4 || (dx && gap) || (b.closest('#track') && (dy || from.closest('#track'))) || (dy && from.closest('.tabs') !== b.closest('.tabs'))) continue; // para cima e para baixo não troca de coluna
     const s = along + (dy ? gap * .3 + Math.abs(bx - x) * .05 : 0);
     if (s < score) [best, score] = [b, s];
   }
+  if (!best && dy < 0) best = all.find(b => b.matches('.blade[aria-current=true]')); // o jogo ocupa a tela toda: para cima, só quando não há mais botão
   if (best?.closest('#track')) { const now = $('.blade[aria-current=true]'); best = dx > 0 ? now.nextElementSibling : now; }
   best?.focus({ preventScroll: !modal() });
 }
@@ -577,4 +609,4 @@ function poll(now) {
   }
 }
 
-(async () => { S = await call('state'); still = game()?.id; draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); newer = await call('newer'); drawNews(); })();
+(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); newer = await call('newer'); drawNews(); })();

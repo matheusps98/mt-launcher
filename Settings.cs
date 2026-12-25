@@ -36,7 +36,7 @@ static class Settings
 
         new("ultra", "Desempenho", "Modo ultra desempenho", "Só enquanto o jogo está aberto: energia no máximo, programas em segundo plano nos núcleos econômicos e, nos Dell G e Alienware, ventoinhas no modo mais forte. Com pouca memória livre, os outros programas devolvem a que não estão usando.",
             [new("on", "Ligado"), new("off", "Desligado")]),
-        new("ram", "Desempenho", "Pré-carga na RAM", "Enquanto o jogo abre, lê do HD na frente dele os arquivos que ele vai usar. Na primeira vez, o launcher só anota quais são. Não é usada quando o jogo está no SSD.",
+        new("ram", "Desempenho", "Pré-carga na RAM", "Com o jogo escolhido na tela, o antivírus já vai conferindo os arquivos dele. Enquanto o jogo abre, o launcher lê na frente dele o que ele vai usar; na primeira vez, só anota. Não é usada quando o jogo está no SSD.",
             [new("0", "Não"), new("2", "2 GB"), new("4", "4 GB"), new("8", "8 GB")]),
         new("shaders", "Desempenho", "Preparar shaders", "Em jogos Unreal 4 e 5, cria os shaders no carregamento e guarda os já usados, para travar menos durante a partida. Gasta mais memória e o carregamento demora mais.",
             [new("off", "Não"), new("on", "Antes de jogar")]),

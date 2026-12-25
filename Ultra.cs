@@ -80,6 +80,43 @@ static class Ultra
         return (long)info.AvailablePhysicalMemory - before;
     }
 
+    public record Heavy(string Id, string Name, long Bytes);
+
+    /// Com menos de 6 GB livres, os programas com janela que mais ocupam memória. Os processos de um mesmo programa contam juntos.
+    public static (long Free, Heavy[] Apps) Crowd()
+    {
+        var free = (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory;
+        if (free > 6L << 30) return (free, []);
+        using var me = Process.GetCurrentProcess();
+        Dictionary<string, (long Bytes, string? Name)> all = [];
+        foreach (var p in Process.GetProcesses())
+            using (p)
+                try
+                {
+                    if (p.SessionId != me.SessionId || Keep.IsMatch(p.ProcessName)) continue;
+                    var (bytes, name) = all.GetValueOrDefault(p.ProcessName);
+                    if (p.MainWindowHandle != 0) name ??= p.MainModule?.FileVersionInfo.FileDescription is { Length: > 0 } text ? text : p.ProcessName;
+                    all[p.ProcessName] = (bytes + Math.Min(p.WorkingSet64, p.PrivateMemorySize64), name); // o menor dos dois não conta de novo o que é dividido entre processos
+                }
+                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { } // protegido ou já fechado
+        return (free, [.. all.Where(a => a.Value.Name != null && a.Value.Bytes > 700L << 20).OrderByDescending(a => a.Value.Bytes).Take(2).Select(a => new Heavy(a.Key, a.Value.Name!, a.Value.Bytes))]);
+    }
+
+    /// Fecha as janelas do programa como no X delas: se houver algo por salvar, ele pergunta.
+    public static async Task CloseApp(string id)
+    {
+        using var me = Process.GetCurrentProcess();
+        HashSet<IntPtr> asked = [];
+        for (int i = 0; i < 10; i++)
+        {
+            var more = false;
+            foreach (var p in Process.GetProcessesByName(id))
+                using (p) if (p.SessionId == me.SessionId && p.MainWindowHandle != 0 && asked.Add(p.MainWindowHandle)) more |= p.CloseMainWindow();
+            await Task.Delay(700);
+            if (!more) return;
+        }
+    }
+
     public static void RestoreOthers()
     {
         foreach (var p in slowed)

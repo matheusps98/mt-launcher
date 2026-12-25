@@ -18,7 +18,42 @@ static class Reads
     public static bool Works(string root)
     {
         using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\FileSystem");
-        return k?.GetValue("NtfsDisableLastAccessUpdate") is int and var v && (v & 1) == 0 && new DriveInfo(root).DriveFormat == "NTFS";
+        return k?.GetValue("NtfsDisableLastAccessUpdate") is int and var v && (v & 1) == 0 && !root.StartsWith(@"\\") && new DriveInfo(root).DriveFormat == "NTFS";
+    }
+
+    // O antivírus do Windows lembra de uns 16 mil arquivos: num jogo com mais que isso, os últimos apagariam os primeiros.
+    const int Remembered = 16000;
+
+    /// Abre e fecha cada arquivo do jogo, quatro por vez, só para o antivírus conferir antes. Um jogo que passa por milhares de
+    /// arquivos ao abrir, um de cada vez, espera cada conferência: o Batman: Arkham Knight ficava 1 minuto parado num HD USB.
+    public static void Vet(string root, string exe, CancellationToken stop, Action<double>? report = null)
+    {
+        var installed = File.GetCreationTimeUtc(exe);
+        var all = new DirectoryInfo(root).EnumerateFiles("*", Every).Take(Remembered + 1).ToList();
+        if (all.Count is 0 or > Remembered) return;
+        var crowded = all.GroupBy(f => f.DirectoryName).MaxBy(d => d.Count())!.Key;
+        // 0: o que o jogo grava (saves, ajustes) é mais novo que a instalação e precisa estar solto quando ele abrir.
+        // 1: a pasta com mais arquivos, em ordem alfabética, para ir à frente do jogo. 2: o resto, com os vídeos e pacotes grandes por último.
+        int Turn(FileInfo f) => f.LastWriteTimeUtc > installed ? 0 : f.DirectoryName == crowded ? 1 : 2;
+        var files = all.OrderBy(Turn).ThenBy(f => Turn(f) == 1 ? 0 : f.Length).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(f => f.FullName).ToArray();
+        var next = -1;
+        long start = Environment.TickCount64, moved = start;
+        // Quatro por vez: oito não terminam antes, e com a fila cheia um HD USB parou de responder.
+        var crew = Enumerable.Range(0, 4).Select(_ => new Thread(() =>
+        {
+            for (int i; !stop.IsCancellationRequested && (i = Interlocked.Increment(ref next)) < files.Length;)
+            {
+                var began = Environment.TickCount64;
+                try { File.OpenHandle(files[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete).Dispose(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // só do jogo agora, ou o HD foi desconectado
+                // Um arquivo pode demorar sozinho. Se nenhum andou em 3 s, o HD está sofrendo: não insiste.
+                var now = Environment.TickCount64;
+                if (now - Math.Max(began, Interlocked.Exchange(ref moved, now)) > 3000) Interlocked.Exchange(ref next, files.Length);
+                if (i % 50 == 0 && now - start > 1500) report?.Invoke((double)i / files.Length); // com tudo já conferido acaba antes disso, e não há o que contar
+            }
+        }) { IsBackground = true }).ToList();
+        crew.ForEach(t => t.Start());
+        crew.ForEach(t => t.Join());
     }
 
     static string List(Game g) => Path.Combine(Library.Data, "leituras", g.Id + ".txt");
@@ -64,6 +99,7 @@ static class Reads
     /// O que o jogo leu desde que abriu, na ordem. A listagem da pasta traz a hora atrasada; perguntando arquivo por arquivo, ela vem certa.
     public static string[] Since(string root, DateTime opened, Dictionary<string, DateTime> mine) => [.. Directory.EnumerateFiles(root, "*", Every)
         .Select(f => (Path: f, Name: Path.GetRelativePath(root, f), At: File.GetLastAccessTimeUtc(f)))
-        .Where(x => x.At >= opened && !(mine.TryGetValue(x.Name, out var read) && x.At <= read) && new FileInfo(x.Path).Length <= Whole)
+        .Where(x => x.At >= opened && !(mine.TryGetValue(x.Name, out var read) && x.At <= read) && new FileInfo(x.Path) is var f && f.Length <= Whole
+            && f.LastWriteTimeUtc < opened) // save ou ajuste que o jogo grava: ler de novo na hora errada atrapalharia a gravação
         .OrderBy(x => x.At).Select(x => x.Name)];
 }

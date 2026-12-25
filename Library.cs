@@ -133,7 +133,7 @@ class Library
     public Game Find(string id) => C.Games.First(g => g.Id == id);
     public Profile ProfileOf(Game g) => C.Profiles.FirstOrDefault(p => p.Id == g.ProfileId) ?? C.Profiles[0];
     public string SsdDir(Game g) => Path.Combine(C.SsdRoot, g.Id);
-    string RootOf(Game g) => g.Ssd == "pronta" ? SsdDir(g) : g.Root;
+    public string RootOf(Game g) => g.Ssd == "pronta" ? SsdDir(g) : g.Root;
     public string ExePath(Game g) => Path.Combine(RootOf(g), g.Exe);
 
     static FileInfo[] Exes(string dir, int depth) =>
@@ -424,11 +424,32 @@ class Library
         Save();
     }
 
+    (string Game, CancellationTokenSource Stop, Task Work)? vetting;
+
+    /// Adianta a conferência do antivírus. Vale já na escolha do jogo, para estar pronta quando apertarem Jogar; repetida, leva menos de 1 s.
+    public void Vet(Game g, Action<double>? report = null)
+    {
+        var last = vetting;
+        if (last?.Game == g.Id && !last.Value.Work.IsCompleted) return;
+        last?.Stop.Cancel();
+        var stop = new CancellationTokenSource();
+        var on = Settings.Get(ProfileOf(g), "ram") != "0" && !OnSystemDrive(ExePath(g));
+        vetting = (g.Id, stop, Task.Run(async () =>
+        {
+            if (last != null) await last.Value.Work; // um jogo por vez, para não dobrar a fila do HD ao passar por vários
+            try { if (on && !stop.IsCancellationRequested) Reads.Vet(RootOf(g), ExePath(g), stop.Token, report); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // HD desconectado
+            report?.Invoke(1); // acabou ou parou no meio: a tela tira o aviso
+        }));
+    }
+
     public async Task Play(Game g, Report report)
     {
         var p = ProfileOf(g);
         var exe = ExePath(g);
+        if (!await Drives.Answers(exe, 15000)) throw new InvalidOperationException($"O disco {exe[..2]} não está respondendo. Desconecte o cabo, espere 10 segundos e ligue de novo.");
         if (!await Task.Run(() => File.Exists(exe))) throw new InvalidOperationException($"Não achei {exe}. Conecte o HD ou aponte a nova pasta do jogo.");
+        Vet(g);
         report("files", "ok", g.Ssd == "pronta" ? "Abrindo da cópia no SSD" : "Abrindo de " + g.Root);
 
         var (tuned, cuts) = await Task.Run(() => Quality(g, p, exe, report));
@@ -476,7 +497,7 @@ class Library
             match = (g.Id, new(label), tuned ? g.Tune : null, Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit));
             await Follow(open, match.Value.Log, p, report);
         }
-        finally { closed.Cancel(); open = null; GameWindow = 0; EndSession(); }
+        finally { closed.Cancel(); vetting?.Stop.Cancel(); open = null; GameWindow = 0; EndSession(); }
     }
 
     /// Deixa o Windows por conta do jogo. EndSession desfaz tudo o que for ligado aqui.
