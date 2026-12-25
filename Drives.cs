@@ -34,6 +34,17 @@ static class Drives
         }
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetVolumeInformationW(string root, IntPtr name, int nameSize, out uint serial, IntPtr longest, IntPtr flags, IntPtr system, int systemSize);
+
+    /// Número do disco, que continua o mesmo quando a letra muda. 0 se não der para ler.
+    public static uint Serial(string path) => GetVolumeInformationW(Path.GetPathRoot(path)!, 0, 0, out var serial, 0, 0, 0, 0) ? serial : 0;
+
+    /// O mesmo arquivo, no mesmo disco, com outra letra. Exigir o mesmo disco evita abrir uma cópia velha do jogo que esteja em outro.
+    public static string? Elsewhere(string path, uint serial) =>
+        DriveInfo.GetDrives().Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable).Select(d => d.Name + path[3..])
+            .FirstOrDefault(p => Answers(p, Opening).Result && Serial(p) == serial && File.Exists(p));
+
     /// O Windows anotou falhas de disco no último dia: conexão USB reiniciada (129), leitura refeita ou perdida (153 e 51), setor ruim (7) ou disco avisando que vai parar (52).
     /// O registro não diz de forma confiável qual é o disco: o número dele muda ao reconectar.
     public static bool Failing()

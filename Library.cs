@@ -29,6 +29,7 @@ class Game
     public List<string> Cuts { get; set; } = []; // o que o jogador escolheu tirar (Analysis.All)
     public List<string> Wrote { get; set; } = []; // ajustes do jogo que este launcher mudou
     public bool Seen { get; set; } // a análise já foi mostrada
+    public uint Volume { get; set; } // número do disco de Root, para achá-lo se a letra mudar
 }
 
 class Config
@@ -190,6 +191,27 @@ class Library
         Forget(g);
         (g.Root, g.Exe, g.Size) = (folder, Path.GetRelativePath(folder, exe), size);
         Save();
+    }
+
+    /// Um HD externo pode voltar com outra letra: segue o mesmo disco. Devolve a letra nova, ou nulo se nada mudou.
+    public async Task<string?> Follow(Func<string, bool> ready)
+    {
+        var looked = await Task.Run(() => C.Games.Where(g => ready(g.Root)).Select(g =>
+        {
+            var exe = Path.Combine(g.Root, g.Exe);
+            return (Game: g, At: File.Exists(exe) ? exe : g.Volume != 0 ? Drives.Elsewhere(exe, g.Volume) : null);
+        }).Where(x => x.At != null).Select(x => (x.Game, At: x.At!, Volume: Drives.Serial(x.At!))).ToList());
+        string? letter = null;
+        var changed = false;
+        foreach (var (g, at, volume) in looked)
+        {
+            if (g.Volume != volume) (g.Volume, changed) = (volume, true);
+            if (at.StartsWith(g.Root[..1], StringComparison.OrdinalIgnoreCase)) continue;
+            SetGpuPref(g, false); // esse ajuste do Windows é pelo caminho; Jogar grava de novo no novo
+            (g.Root, letter) = (at[..3] + g.Root[3..], at[..2]);
+        }
+        if (changed || letter != null) Save();
+        return letter;
     }
 
     public void SetExe(Game g, string exe)

@@ -41,6 +41,7 @@ Ao fechar o jogo, o launcher guarda uma cópia dos saves no próprio PC, para o 
 
 - Se o HD estiver em repouso ou parar de responder, o launcher abre em 2 segundos mesmo assim, avisa qual disco é, libera os outros jogos e se completa sozinho quando ele responde.
 - Ao abrir, avisa se o Windows anotou falhas de disco nas últimas 24 horas.
+- Se o HD voltar com outra letra (E: virou F:, por exemplo), o launcher reconhece o mesmo disco e continua abrindo os jogos, com perfis, cortes e cópias de saves.
 - A conferência antecipada abre 4 arquivos por vez e para sozinha se o HD ficar 3 segundos sem andar.
 - Jogos com mais de 16 mil arquivos, como o God of War, ficam de fora dela: o antivírus esqueceria os primeiros antes do fim.
 

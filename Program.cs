@@ -57,7 +57,9 @@ class Main : Form
             try { await Start(); }
             catch (WebView2RuntimeNotFoundException)
             {
-                MessageBox.Show("Instale o Microsoft Edge WebView2 Runtime para abrir o MT Launcher.", Text);
+                // o Windows 11 já traz; num Windows 10 desatualizado pode faltar
+                if (MessageBox.Show("Falta o WebView2, um componente gratuito da Microsoft que desenha a tela do launcher.\n\nAbrir a página de download? Nela, baixe o Evergreen Bootstrapper, instale e abra o MT Launcher de novo.", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/") { UseShellExecute = true })?.Dispose();
                 Close();
             }
         };
@@ -409,6 +411,11 @@ class Main : Form
         await Task.WhenAll(games.SelectMany(x => new[] { x.exe, Path.Combine(x.g.Root, x.g.Exe) }).DistinctBy(Path.GetPathRoot).ToList().Select(async f => { if (!await Drives.Answers(f, shown ? Drives.Patience : Drives.Opening)) quiet.Add(Path.GetPathRoot(f)!); }));
         shown = true;
         bool Stuck(string path) => quiet.Contains(Path.GetPathRoot(path)!);
+        if (jobKind == "" && await lib.Follow(x => !Stuck(x)) is { } letter)
+        {
+            Post(new { ev = "moved", text = $"O disco dos jogos agora é {letter}. O launcher já abre de lá." });
+            return await State();
+        }
         // Um HD parado pode levar segundos para responder, então nada disso roda na janela.
         var (seen, cache, unlimited, xbox, free) = await Task.Run(() => (
             games.Select(x => (Found: !Stuck(x.exe) && File.Exists(x.exe), Direct: !Stuck(x.exe) && Library.Direct(lib.RootOf(x.g), x.exe) != null, Drive: Stuck(x.g.Root) ? $"{x.g.Root[..2]} sem resposta" : Drive(x.g.Root))).ToList(),

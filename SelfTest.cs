@@ -108,6 +108,12 @@ static class SelfTest
         hung.Set();
         Is(woke.WaitOne(2000) && Drives.Answers("X", 200, () => { }).Result, "disco que volta a responder avisa a tela");
 
+        var here = Path.Combine(hd, "a.bin");
+        string away = (here[0] == 'Q' ? "R" : "Q") + here[1..];
+        var disk = Drives.Serial(here);
+        Is(disk != 0 && Drives.Elsewhere(away, disk) == here, "acha o mesmo disco quando a letra muda");
+        Is(Drives.Elsewhere(away, disk + 1) == null && Drives.Elsewhere(away + "x", disk) == null && Drives.Serial(@"\\servidor\pasta\x") == 0, "não troca por outro disco, nem por arquivo que não existe");
+
         var opened = DateTime.UtcNow;
         File.SetLastAccessTimeUtc(Path.Combine(hd, "a.bin"), opened.AddMinutes(-5));
         File.SetLastAccessTimeUtc(Path.Combine(hd, "b.bin"), opened.AddSeconds(9));

@@ -20,6 +20,7 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'vet') { vetted = data; return drawVet(); }
   if (data.ev === 'big') { if (S) { S.big = data.on; draw(); } return; }
   if (data.ev === 'error') return toast(data.text);
+  if (data.ev === 'moved') return toast(data.text, true);
   const w = waiting.get(data.id);
   waiting.delete(data.id);
   data.error ? w.no(Error(data.error)) : w.ok(data.data);
