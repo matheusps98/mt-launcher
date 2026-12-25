@@ -185,8 +185,8 @@ const copied = g => `Copiando ${Math.floor((live[g.id]?.files?.pct ?? 0) * 100)}
 function tags(g) {
   const p = profileOf(g), on = S.settings.filter(s => s.group === 'Experimental' && value(p, s.key) === 'on' && S.gpu.gen >= s.minGen).map(s => s.label.replace(/ \(.*| mais nova/, ''));
   return [
-    ['DLSS', 'DLSS', S.gpu.gen < 20 ? 'Indisponível' : label(p, 'dlss')],
-    ['Imagem', 'Imagem', tuning(g) && g.tune ? 'Nível ' + g.tune.name : !S.gpu.name || value(p, 'fps') === '0' ? 'FPS sem limite' : label(p, 'fps') + ' FPS'],
+    ['DLSS', 'DLSS', S.gpu.gen < 20 ? 'Indisponível' : label(p, 'dlss').replace(' desempenho', '')],
+    ['Imagem', 'Imagem', tuning(g) && g.tune ? 'Nível ' + g.tune.name : !S.gpu.name || value(p, 'fps') === '0' ? 'Sem limite' : label(p, 'fps') + ' FPS'],
     ['Desempenho', 'Desempenho', value(p, 'ultra') === 'on' ? 'Modo ultra' : value(p, 'ram') === '0' ? 'Normal' : label(p, 'ram') + ' na RAM'],
     ['Overlay', 'Overlay', label(p, 'ov')],
     ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
