@@ -329,6 +329,8 @@ class Main : Form
                     await Task.Delay(6000);
                 }
                 return null;
+            case "speed": Idle(); await lib.Measure(G()); break;
+            case "faults": { var (count, last) = await Task.Run(Drives.Faults); return new { count, last }; }
             case "failing": return lib.C.Games.Any(x => !Library.OnSystemDrive(x.Root)) && await Task.Run(Drives.Failing);
             case "newer": return await update.Find() is { } version ? new { version, auto = Helper.Installed } : null;
             case "upgrade":
@@ -433,7 +435,7 @@ class Main : Form
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

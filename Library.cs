@@ -35,6 +35,9 @@ class Game
     public bool Favorite { get; set; }
 }
 
+/// Leitura de um disco em MB/s: a última medida e a melhor de todas.
+record Speed(double Now, double Best, DateTime At, string Verdict);
+
 class Config
 {
     public List<Game> Games { get; set; } = [];
@@ -43,6 +46,7 @@ class Config
     public bool BigStart { get; set; } // abrir já em Big Picture
     public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
     public bool Compares { get; set; } // já recebeu o perfil "Sem otimização"
+    public Dictionary<uint, Speed> Speeds { get; set; } = []; // por número do disco
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
 }
 
@@ -474,6 +478,21 @@ class Library
             if (rest == "") k.DeleteValue(exe, false); else k.SetValue(exe, rest);
         }
         g.GpuPref = on;
+        Save();
+    }
+
+    /// Mede o disco do jogo. A conferência antecipada para antes, porque dividiria o disco com a medida.
+    public async Task Measure(Game g)
+    {
+        if (vetting is { } last) { last.Stop.Cancel(); await last.Work; }
+        if (!await Drives.Answers(Path.Combine(g.Root, g.Exe), 15000)) throw new InvalidOperationException($"O disco {g.Root[..2]} não está respondendo.");
+        double now;
+        try { now = await Task.Run(() => Drives.Speed(g.Root)).WaitAsync(TimeSpan.FromSeconds(30)); }
+        catch (TimeoutException) { throw new InvalidOperationException($"O disco {g.Root[..2]} parou de responder durante a medida. Confira o cabo e a porta USB e faça uma cópia do que importa."); }
+        catch (IOException) { throw new InvalidOperationException($"O disco {g.Root[..2]} falhou durante a leitura. Confira o cabo e a porta USB e faça uma cópia do que importa."); }
+        var disk = Drives.Serial(g.Root);
+        var best = C.Speeds.GetValueOrDefault(disk)?.Best ?? 0;
+        C.Speeds[disk] = new(now, Math.Max(now, best), DateTime.Now, Drives.Verdict(now, best));
         Save();
     }
 

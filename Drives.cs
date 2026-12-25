@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Runtime.InteropServices;
 
@@ -45,27 +46,74 @@ static class Drives
         DriveInfo.GetDrives().Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable).Select(d => d.Name + path[3..])
             .FirstOrDefault(p => Answers(p, Opening).Result && Serial(p) == serial && File.Exists(p));
 
-    /// O Windows anotou falhas de disco no último dia: conexão USB reiniciada (129), leitura refeita ou perdida (153 e 51), setor ruim (7) ou disco avisando que vai parar (52).
+    /// Falhas de disco que o Windows anotou: conexão USB reiniciada (129), leitura refeita ou perdida (153 e 51), setor ruim (7) ou disco avisando que vai parar (52).
     /// O registro não diz de forma confiável qual é o disco: o número dele muda ao reconectar.
+    static IEnumerable<(int Id, DateTime At)> Slips(int days)
+    {
+        using var log = new EventLogReader(new EventLogQuery("System", PathType.LogName,
+            $"*[System[(Provider[@Name='UASPStor'] and EventID=129 or Provider[@Name='disk'] and (EventID=7 or EventID=51 or EventID=52 or EventID=153)) and TimeCreated[timediff(@SystemTime) <= {days * 86400000L}]]]") { ReverseDirection = true });
+        for (; log.ReadEvent() is { } e; e.Dispose()) yield return (e.Id, e.TimeCreated ?? default);
+    }
+
+    /// Houve falha séria, ou várias, no último dia.
     public static bool Failing()
     {
-        try
-        {
-            using var log = new EventLogReader(new EventLogQuery("System", PathType.LogName,
-                "*[System[(Provider[@Name='UASPStor'] and EventID=129 or Provider[@Name='disk'] and (EventID=7 or EventID=51 or EventID=52 or EventID=153)) and TimeCreated[timediff(@SystemTime) <= 86400000]]]"));
-            for (int slips = 0; log.ReadEvent() is { } e; e.Dispose())
-                if (e.Id is 7 or 52 || ++slips == 3) return true; // uma ou outra leitura refeita acontece quando o HD acorda
-        }
-        catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { }
-        return false;
+        try { var slips = 0; return Slips(1).Any(e => e.Id is 7 or 52 || ++slips == 3); } // uma ou outra leitura refeita acontece quando o HD acorda
+        catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { return false; }
     }
+
+    /// Quantas falhas nos últimos 30 dias, e quando foi a última.
+    public static (int Count, DateTime? Last) Faults()
+    {
+        try { var all = Slips(30).ToList(); return (all.Count, all.Count == 0 ? null : all[0].At); }
+        catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { return (0, null); }
+    }
+
+    const int Block = 1 << 20;
+
+    /// Leitura em sequência, direto do disco, em MB/s. Lê um trecho de um arquivo grande por no máximo 3 s, um pedaço por vez, para não forçar um HD que já esteja mal.
+    public static double Speed(string root)
+    {
+        var limit = Stopwatch.StartNew();
+        FileInfo? file = null;
+        foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true }))
+        {
+            if (f.Length > (file?.Length ?? 0)) file = f;
+            if (file?.Length >= 512L * Block || limit.ElapsedMilliseconds > 5000) break;
+        }
+        if (file is null || file.Length < 48L * Block) throw new InvalidOperationException("Este jogo não tem um arquivo grande o bastante para medir.");
+        using var h = File.OpenHandle(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, Direct);
+        var page = GC.AllocateUninitializedArray<byte>(Block + 4096, pinned: true);
+        var part = page.AsMemory((int)(-Marshal.UnsafeAddrOfPinnedArrayElement(page, 0) & 4095), Block);
+        var blocks = file.Length / Block;
+        var from = Random.Shared.NextInt64(Math.Max(1, blocks - 256)); // repetir o mesmo trecho mediria a memória do próprio HD
+        const int Warm = 8; // os primeiros incluem o HD acordar e achar o lugar
+        var clock = new Stopwatch();
+        long read = 0;
+        for (var i = 0; i < 256 && from + i < blocks && clock.ElapsedMilliseconds < 3000; i++)
+        {
+            if (i == Warm) clock.Start();
+            var n = RandomAccess.Read(h, part.Span, (from + i) * Block);
+            if (i >= Warm) read += n;
+        }
+        return read / 1e6 / clock.Elapsed.TotalSeconds;
+    }
+
+    /// O fim de um HD lê na metade da velocidade do começo, então só menos que isso conta como queda.
+    public static string Verdict(double now, double best) =>
+        now < best * .4 ? $"Bem abaixo dos {best:0} MB/s que este disco já alcançou. Meça de novo; se repetir, troque de porta ou de cabo e faça uma cópia do que importa."
+        : now < 50 ? "Lento até para um HD. Se ele for externo, tente outra porta, de preferência USB 3, ou outro cabo."
+        : now < 250 ? "Normal para um HD."
+        : "Velocidade de SSD.";
+
+    const FileOptions Direct = (FileOptions)0x20000000; // FILE_FLAG_NO_BUFFERING
 
     /// Lê direto do disco: o que está na memória do Windows responde mesmo com o HD travado.
     static void Touch(string file)
     {
         try
         {
-            using var f = File.OpenHandle(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, (FileOptions)0x20000000); // FILE_FLAG_NO_BUFFERING
+            using var f = File.OpenHandle(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, Direct);
             var page = GC.AllocateUninitializedArray<byte>(8192, pinned: true); // essa leitura exige endereço múltiplo de 4096
             RandomAccess.Read(f, page.AsSpan((int)(-Marshal.UnsafeAddrOfPinnedArrayElement(page, 0) & 4095), 4096), 0);
         }

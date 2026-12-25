@@ -304,6 +304,9 @@ const PADSVG = (() => {
   <g data-b="16" class="guide"><circle cx="230" cy="84" r="17"/><path d="M222 77c4 2 11 9 15 16M238 77c-4 2-11 9-15 16"/></g>
   <g data-b="8" class="small"><circle cx="203" cy="122" r="9"/><path d="M199 118.5h5v4.5h-5zM202 123v2.5h5V121h-3"/></g><g data-b="9" class="small"><circle cx="257" cy="122" r="9"/><path d="M253 119h8M253 122h8M253 125h8"/></g></svg>`;
 })();
+let faults = null, measuring = false;
+const faultText = () => !faults ? '' : !faults.count ? 'O Windows não anotou nenhuma falha de disco nos últimos 30 dias.'
+  : `O Windows anotou ${faults.count === 1 ? 'uma falha' : `${faults.count} falhas`} de disco nos últimos 30 dias, a última ${when(faults.last)}. Ele não diz qual foi o disco.`;
 const SHEETS = {
   perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
     + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)],
@@ -316,6 +319,8 @@ const SHEETS = {
         ? `<p data-live="files">${esc(live[g.id]?.files?.text ?? 'Listando os arquivos')}</p><progress max="1" value="${live[g.id]?.files?.pct ?? 0}"></progress>${btn('cancel', 'Parar cópia')}`
         : `<p>${g.ssd === 'pronta' ? 'O jogo abre da cópia no SSD.' : g.ssd ? 'A cópia no SSD está incompleta, então o jogo ainda abre do HD.' : 'Copiado para o SSD, o jogo carrega bem mais rápido.'} Livre no SSD: ${gb(S.ssdFree)}.</p>
           <div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', g.ssd ? 'Continuar cópia' : 'Copiar para o SSD', 'btn', busy || !g.found ? 'disabled' : '')}${g.ssd ? btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '') : ''}</div>`))
+      + part('<div class="name">Disco</div>', `<p>${g.speed ? `Leitura de ${num(g.speed.now)} MB/s, medida ${when(g.speed.at)}. ${esc(g.speed.verdict)}` : 'A velocidade de leitura deste disco ainda não foi medida.'}</p><p class="dim">${faultText()}</p>`,
+        btn('speed', measuring ? 'Medindo' : 'Medir velocidade', 'btn', busy || !g.found ? 'disabled' : ''))
       + part('<div class="name">Saves</div>', `<p class="dim">Ao fechar o jogo, o launcher guarda uma cópia dos saves neste PC. Ficam as 5 últimas.</p>`,
         g.saves.length ? `<ul class="copies">${g.saves.map(c => `<li><span>${when(c.at)}</span><span class="dim">${size(c.size)}</span>${btn('restoreSaves', 'Voltar a esta', 'btn quiet', `data-copy="${esc(c.name)}" ${busy || !g.found ? 'disabled' : ''}`)}</li>`).join('')}</ul>` : '<p>Nenhuma cópia ainda.</p>',
         `<div class="row">${btn('keepSaves', 'Copiar agora', 'btn', busy || !g.found ? 'disabled' : '')}${g.saves.length ? btn('saves', 'Abrir pasta das cópias', 'btn quiet') : ''}</div>`)
@@ -354,6 +359,7 @@ function openSheet(name) {
   if (!$('#sheet').open) byCell = !!document.activeElement.closest('[data-sheet]');
   sheet = lastSheet = name;
   if (name === 'analise') look(game());
+  if (name === 'arquivos') call('faults').then(f => { faults = f; draw(); });
   drawSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
   $('#sheet .body').scrollTop = 0;
@@ -423,6 +429,7 @@ const actions = {
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
   relocate: () => act('relocate', { game: game().id }),
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
+  speed: async () => { if (measuring) return; measuring = true; draw(); try { await act('speed', { game: game().id }); } finally { measuring = false; draw(); } },
   favorite: () => act('favorite', { game: game().id }),
   direct: () => { delete art[game().id]?.icon; act('direct', { game: game().id }, 'Agora o jogo abre direto.'); },
   remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },

@@ -256,6 +256,19 @@ static class SelfTest
         File.WriteAllText(file, "{quebrado");
         Is(new History(file).Of("a").Count == 0 && File.Exists(file + ".ruim"), "histórico estragado não impede de abrir");
 
+        var big = Directory.CreateTempSubdirectory("mt-disco").FullName;
+        try
+        {
+            var small = "";
+            File.WriteAllBytes(Path.Combine(big, "pequeno"), new byte[1000]);
+            try { Drives.Speed(big); } catch (InvalidOperationException e) { small = e.Message; }
+            File.WriteAllBytes(Path.Combine(big, "grande"), new byte[(64 << 20) + 7]);
+            var speed = Drives.Speed(big);
+            Is(small != "" && speed is > 5 and < 100000, $"mede a leitura do disco: {speed:0} MB/s");
+        }
+        finally { Directory.Delete(big, true); }
+        Is(Drives.Verdict(60, 130) == Drives.Verdict(120, 0) && Drives.Verdict(50, 130).Contains("130") && Drives.Verdict(38, 40) != Drives.Verdict(120, 0), "velocidade: só avisa quando cai demais ou é lenta para um HD");
+
         Game Named(string name, int? daysAgo = null, bool favorite = false) => new() { Name = name, LastPlayed = daysAgo is { } d ? DateTime.Now.AddDays(-d) : null, Favorite = favorite };
         Is(string.Join(" ", Library.Sorted([Named("novo"), Named("velho", 9), Named("ontem", 1), Named("favorito", 30, true), Named("outro")]).Select(g => g.Name)) == "favorito ontem velho novo outro",
             "favoritos primeiro, depois os jogados há menos tempo");
@@ -460,6 +473,8 @@ static class SelfTest
             var watch = Stopwatch.StartNew();
             var failing = Drives.Failing();
             Is(watch.ElapsedMilliseconds < 5000, $"lê as falhas de disco do Windows em {watch.ElapsedMilliseconds} ms ({(failing ? "há" : "sem")} falhas no último dia)");
+            var (faults, lastFault) = Drives.Faults();
+            Is(faults == 0 == (lastFault == null) && (!failing || faults > 0), $"conta as falhas de disco do mês: {faults}");
             var (free, heavy) = Ultra.Crowd();
             Is(free > 0 && heavy.Length <= 2 && heavy.All(h => h.Bytes > 700L << 20 && h.Name != "" && h.Id != Process.GetCurrentProcess().ProcessName), $"aviso de memória só aponta programas pesados com janela ({heavy.Length} agora)");
             var freed = Ultra.FreeMemory(@"C:\nenhum-jogo");
