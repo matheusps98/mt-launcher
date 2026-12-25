@@ -47,6 +47,9 @@ async function count() {
   if (ids() !== before) draw(); // só redesenha se mudou: redesenhar no meio de um clique o perderia
 }
 addEventListener('focus', count); // de volta ao launcher, algo pode ter sido aberto ou fechado
+let looked; // quando procurou versão nova
+async function look() { looked = Date.now(); newer = await call('newer'); drawNews(); }
+addEventListener('focus', () => { if (S && S.job.kind === '' && getting == null && Date.now() - looked > 6 * 36e5) look(); }); // o launcher pode ficar dias aberto
 let newer, getting; // versão nova no GitHub, e quanto dela já baixou
 function drawNews() {
   const b = $('#news'), busy = getting != null;
@@ -610,4 +613,4 @@ function poll(now) {
   }
 }
 
-(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); if (await call('failing')) toast('O Windows anotou falhas de disco nas últimas 24 horas. Se for o HD dos jogos, confira o cabo e a porta USB e guarde uma cópia do que importa.'); newer = await call('newer'); drawNews(); })();
+(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); if (await call('failing')) toast('O Windows anotou falhas de disco nas últimas 24 horas. Se for o HD dos jogos, confira o cabo e a porta USB e guarde uma cópia do que importa.'); look(); })();
