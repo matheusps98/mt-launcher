@@ -152,7 +152,7 @@ class Library
             using var note = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "launcher-settings.json")));
             if (note.RootElement.TryGetProperty("exeArgs", out var args) && args.GetArrayLength() > 0) return null; // daqui o jogo abre sem opções
             var game = Path.GetFullPath(Path.Combine(dir, note.RootElement.GetProperty("exePath").GetString()!));
-            return !Path.GetRelativePath(root, game).StartsWith("..") && File.Exists(game) ? game : null;
+            return game.StartsWith(Path.TrimEndingDirectorySeparator(root) + "\\", StringComparison.OrdinalIgnoreCase) && File.Exists(game) ? game : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException) { return null; }
     }
@@ -556,8 +556,8 @@ class Library
     public IntPtr GameWindow { get; private set; }
     public Overlay? Stats { get; private set; }
 
-    /// Pede para o jogo fechar, como no X da janela. Encerra à força se ele seguir normal por 8 s, ou se passar de 30 s:
-    /// o Cities fica 16 s parado e só grava os ajustes no fim. Encerrar antes corta o arquivo pela metade.
+    /// Pede para o jogo fechar, como no X da janela, e encerra à força em 8 s se ele não atender. Quem estava bem e parou de
+    /// responder ao pedido está fechando e ganha até 30 s: o Cities leva 16 s, e cortar antes estraga o arquivo de ajustes dele.
     public async Task EndGame()
     {
         if (open is not { } game) return;
@@ -570,13 +570,14 @@ class Library
                 try { using var p = Process.GetProcessById(id); act(p); }
                 catch (Exception e) when (e is ArgumentException or Win32Exception or InvalidOperationException) { } // protegido ou já fechou
         }
+        var fine = !game.Busy(); // já travado, ou ainda sem janela, não há o que esperar
         Each(p => p.CloseMainWindow());
         var clock = Stopwatch.StartNew();
         for (var busy = TimeSpan.Zero; game.Mine.Length > 0 && clock.Elapsed.TotalSeconds < 30 && (clock.Elapsed - busy).TotalSeconds < 8;)
         {
             await Task.Delay(250);
             game.Look();
-            if (game.Busy()) busy = clock.Elapsed;
+            if (fine && game.Busy()) busy = clock.Elapsed;
         }
         Each(p => p.Kill());
         await Task.Delay(300);

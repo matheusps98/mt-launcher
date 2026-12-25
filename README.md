@@ -139,7 +139,7 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 | Xbox + X | Tira ou devolve o som |
 | Xbox + direcional para cima ou para baixo | Volume |
 
-- Finalizar um jogo perde o que não foi salvo nele. O launcher espera até 30 segundos se o jogo estiver ocupado fechando, para não cortar os ajustes pela metade; se ele simplesmente não atender, encerra em 8.
+- Finalizar um jogo perde o que não foi salvo nele. O launcher espera até 30 segundos se o jogo estiver ocupado fechando, para não cortar os ajustes pela metade; se ele não atender ou já estiver travado, encerra em 8.
 - O controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando. Dá para trocar para 3 segundos em Ajustes > Controle.
 - No Windows, o botão Xbox também abre a Game Bar. Se atrapalhar, desligue isso nos ajustes dela.
 - Com o launcher fechado, só segurar o botão Xbox funciona, e só se você ligar isso em Ajustes > Controle > Com o launcher fechado.
