@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Upgrade(); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -179,18 +179,21 @@ static class SelfTest
         File.WriteAllText(ini, before);
         var tune = new Tune { Goal = 60, Level = 0 };
         Pc intel = new(0, 0), dell = new(6, 30);
-        Tuner.Apply(gow, kept, tune, intel);
+        // como a biblioteca faz: grava o nível e anota o que mudou
+        string[] wrote = [];
+        void Put(string exe, Tune t, Pc pc) { var r = Tuner.For(exe)!; var values = Tuner.Values(r, t, pc); Tuner.Apply(r.At(exe), kept, wrote, values); wrote = [.. values.Keys]; }
+        Put(gow, tune, intel);
         var low = File.ReadAllText(ini);
         Is(low.Contains("FSRQuality=Performance                ; Values: Off") && low.Contains("DLSSQuality=Off          ;") && low.Contains("TextureQuality=Min ") && low.EndsWith("ShadowQuality=Low") && low.Contains("Valores é"), "vídeo integrado: nível mínimo com FSR, sem mexer no resto do arquivo");
         tune.Level = 3;
-        Tuner.Apply(gow, kept, tune, dell);
+        Put(gow, tune, dell);
         Is(File.ReadAllText(ini) is var high && high.Contains("DLSSQuality=Quality") && high.Contains("FSRQuality=Off") && high.Contains("TextureQuality=High"), "placa RTX: nível alto com DLSS");
         File.WriteAllText(ini, File.ReadAllText(ini).Replace("Monitor=0", "Monitor=1")); // o jogador mudou outra coisa no meio
-        Tuner.Restore(gow, kept);
+        Tuner.Restore(Tuner.For(gow)!.At(gow), kept, wrote);
         Is(File.ReadAllText(ini) == before.Replace("Monitor=0", "Monitor=1") && !File.Exists(kept), "devolve os ajustes originais e mantém o que o jogador mudou");
 
         File.WriteAllText(sys, "[SystemSettings]\r\nMaxFPS=30.000000\r\nMotionBlur=True\r\nMotionBlurPause=True\r\nTextureResolution=2\r\nDefaultMaxFPS=30.000000\r\n\r\n[SystemSettingsMobile]\r\nMotionBlur=True\r\nMaxFPS=30.000000\r\n");
-        Tuner.Apply(bat, kept, new() { Goal = 90, Level = 2 }, new(2, 0));
+        Put(bat, new() { Goal = 90, Level = 2 }, new(2, 0));
         Is(File.ReadAllText(sys) == "[SystemSettings]\r\nMaxFPS=90.000000\r\nMotionBlur=True\r\nMotionBlurPause=True\r\nTextureResolution=0\r\nDefaultMaxFPS=30.000000\r\n\r\n[SystemSettingsMobile]\r\nMotionBlur=True\r\nMaxFPS=30.000000\r\n", "Batman: solta o limite de FPS, texturas cabem na placa e as outras seções ficam iguais");
         Is(Tuner.For(@"C:\x\GOW.EXE") != null && Tuner.For("outro.exe") is null, "só ajusta jogos que conhece");
 
@@ -202,6 +205,94 @@ static class SelfTest
         Is(After(3, 40, 38, cap: 40) == (4, 4) && After(3, 20, 10, seconds: 119) == (3, 4), "não culpa o jogo pelo limite de FPS nem por partida curta");
         Is(Tuner.Start(intel, 60) == 0 && Tuner.Start(dell, 60) == 3 && Tuner.Start(dell, 90) == 2 && Tuner.Start(new(12, 40), 60) == 4, "começa pelo tamanho da placa");
         Is(Tuner.Hz() >= 24 && Tuner.Vram() >= 0, $"lê a tela ({Tuner.Hz()} Hz) e a memória da placa ({Tuner.Vram():0.0} GB)");
+    }
+
+    /// Um jogo falso de cada motor, com o ajuste no formato dele.
+    static void Cuts(string tmp)
+    {
+        string root = Path.Combine(tmp, "motores"), kept = Path.Combine(tmp, "originais", "cortes.ini");
+        Analysis.Local = Path.Combine(tmp, "usuario", "Local");
+        Analysis.Docs = Path.Combine(tmp, "usuario", "Documentos");
+        string Fake(string file, string text = "") { file = Path.Combine(root, file); Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, text); return file; }
+        static Found Look(string dir, string exe) => Analysis.Look(dir, exe, new(0, 0));
+        // liga tudo, confere, desliga metade e volta ao original
+        (string All, bool Back) Trip(Found f)
+        {
+            var file = f.At!.File;
+            var before = File.Exists(file) ? File.ReadAllBytes(file) : null;
+            Dictionary<string, string> all = [];
+            foreach (var (k, v) in f.Cuts.Values.SelectMany(x => x)) all[k] = v;
+            Tuner.Apply(f.At, kept, [], all);
+            var on = Tuner.Read(file);
+            Tuner.Apply(f.At, kept, all.Keys, f.Cuts["blur"]);
+            var some = Tuner.Read(file);
+            Tuner.Restore(f.At, kept, f.Cuts["blur"].Keys);
+            var back = File.Exists(file) ? File.ReadAllBytes(file) : null;
+            return (on, on != some && (before is null ? back is null : back != null && before.SequenceEqual(back)) && !File.Exists(kept));
+        }
+
+        // Unreal 3, com os ajustes na pasta do jogo
+        const string group = "(MinLODSize=128,MaxLODSize=1024,LODBias=0,MinMagFilter=Linear,MipFilter=Linear)";
+        var exe3 = Fake(@"u3\Binaries\Win64\Heroi.exe");
+        Fake(@"u3\HeroiGame\CookedPCConsole\a.upk");
+        var ini3 = Fake(@"u3\HeroiGame\Config\HeroiSystemSettings.ini", $"[SystemSettings]\r\nDepthOfField=True\r\nMotionBlur=True\r\nSpeedTreeLeaves=True\r\nResX=1920\r\nTEXTUREGROUP_World={group}\r\nTEXTUREGROUP_Character={group}\r\nTEXTUREGROUP_UI={group}\r\n\r\n[SystemSettingsMobile]\r\nDepthOfField=True\r\n");
+        var u3 = Look(Path.Combine(root, "u3"), exe3);
+        Is(u3.Engine == "Unreal Engine 3" && new[] { "dof", "blur", "grass", "pixel", "clay" }.All(u3.Cuts.ContainsKey) && !u3.Cuts.ContainsKey("fog") && !u3.Cuts.ContainsKey("light"), "Unreal 3: só oferece o que existe no arquivo do jogo");
+        var (on3, back3) = Trip(u3);
+        Is(on3.Contains("DepthOfField=False") && on3.Contains("[SystemSettingsMobile]\r\nDepthOfField=True") && on3.Contains("TEXTUREGROUP_World=(MinLODSize=1,MaxLODSize=64,LODBias=0,MinMagFilter=Point,")
+            && on3.Contains("TEXTUREGROUP_Character=(MinLODSize=1,MaxLODSize=16,") && on3.Contains("TEXTUREGROUP_UI=" + group) && back3, "Unreal 3: texturas pixeladas e massinha, menus intactos, e volta igual");
+
+        // Unreal 3 com os ajustes em Documentos: dois jogos da mesma série
+        var exeB = Fake(@"Serie 2\Binaries\Win32\Serie.exe");
+        Fake(@"Serie 2\SagaGame\CookedPCConsole\a.upk");
+        foreach (var d in new[] { "Serie 2", "Serie 3" })
+        {
+            var f = Path.Combine(Analysis.Docs, "My Games", d, "SagaGame", "Config", "SagaEngine.ini");
+            Directory.CreateDirectory(Path.GetDirectoryName(f)!);
+            File.WriteAllText(f, "[SystemSettings]\r\nMotionBlur=True\r\nDepthOfField=True\r\n", System.Text.Encoding.Unicode);
+        }
+        var saga = Look(Path.Combine(root, "Serie 2"), exeB);
+        Is(saga.At?.File.Contains(@"\Serie 2\") == true && Trip(saga) is ({ } onB, true) && onB.Contains("MotionBlur=False"), "Unreal 3 em Documentos: acha o jogo certo da série e respeita UTF-16");
+
+        // Unreal 4 e 5: o ajuste é acrescentado, e o arquivo pode nem existir
+        var exe4 = Fake(@"u4\Aventura\Binaries\Win64\Aventura-Win64-Shipping.exe");
+        Is(Look(Path.Combine(root, "u4"), exe4) is { At: null, Why: Analysis.Later }, "Unreal 4: pede para abrir o jogo uma vez antes");
+        var config = Path.Combine(Analysis.Local, "Aventura", "Saved", "Config", "WindowsNoEditor");
+        Directory.CreateDirectory(config);
+        var u4 = Look(Path.Combine(root, "u4"), exe4);
+        Is(u4.Engine == "Unreal Engine 4" && !u4.Cuts.ContainsKey("light") && Trip(u4) is ({ } on4, true) && on4.StartsWith("[SystemSettings]\r\n") && on4.Contains("\r\ngrass.DensityScale=0"), "Unreal 4: cria o arquivo e o apaga ao voltar");
+        foreach (var text in new[] { "[Core.System]\r\nPaths=../../../Engine/Content\r\n\r\n", "[Core.System]\nPaths=a", "[SystemSettings]\r\nr.VSync=1\r\nr.MotionBlurQuality=4\r\n\r\n[Core.System]\r\nPaths=a\r\n" })
+        {
+            File.WriteAllText(Path.Combine(config, "Engine.ini"), text);
+            var (on, back) = Trip(Look(Path.Combine(root, "u4"), exe4));
+            Is(on.Contains("r.MotionBlurQuality=0") && !on.Contains("r.MotionBlurQuality=4") && on.Split("[SystemSettings]").Length == 2 && on.Contains("Paths=") && back, "Unreal 4: grava na seção certa e volta igual, " + text.Length + " letras");
+        }
+
+        // Cities: Skylines II: cada grupo é um bloco com o nome no fim
+        var exeC = Fake(@"cs2\Cities2.exe");
+        Directory.CreateDirectory(Path.Combine(root, "cs2", "Cities2_Data"));
+        var coc = Path.Combine(tmp, "usuario", @"LocalLow\Colossal Order\Cities Skylines II\Settings.coc");
+        Directory.CreateDirectory(Path.GetDirectoryName(coc)!);
+        File.WriteAllText(coc, "Graphics Settings\n{\n    \"qualitySettings\": [\n        {\n            \"enabled\": true,\n            \"@type\": \"Game.Settings.FogQualitySettings\"\n        },\n        {\n            \"enabled\": true,\n            \"sampleCount\": 8,\n            \"@type\": \"Game.Settings.MotionBlurQualitySettings\"\n        }\n    ],\n    \"vSync\": true\n}\n");
+        var cs = Look(Path.Combine(root, "cs2"), exeC);
+        Tuner.Apply(cs.At!, kept, [], cs.Cuts["blur"]);
+        Is(Tuner.Read(coc) is var once && once.Contains("\"enabled\": true,\n            \"@type\": \"Game.Settings.Fog") && once.Contains("\"enabled\": false,\n            \"sampleCount\""), "Cities: muda só o bloco certo");
+        Tuner.Restore(cs.At!, kept, cs.Cuts["blur"].Keys);
+        Is(!cs.Cuts.ContainsKey("noshade") && Trip(cs).Back, "Cities: volta igual");
+
+        // proteção contra trapaça e motor desconhecido: só a resolução da tela
+        var exeG = Fake(@"online\Arena\Binaries\Win64\Arena-Win64-Shipping.exe");
+        Fake(@"online\EasyAntiCheat\Settings.json");
+        Directory.CreateDirectory(Path.Combine(Analysis.Local, "Arena", "Saved", "Config", "Windows"));
+        Is(Look(Path.Combine(root, "online"), exeG) is { At: null } g && g.Cuts.Keys.All(k => k == Analysis.Screen) && g.Why.Contains("trapaça"), "com proteção contra trapaça, não mexe nos arquivos");
+        Is(Look(Path.Combine(root, "nada"), Fake(@"nada\jogo.exe")) is { At: null, Engine: "Não reconhecido" }, "motor desconhecido não inventa ajuste");
+        Fake(@"uni\Jogo_Data\globalgamemanagers");
+        Is(Look(Path.Combine(root, "uni"), Fake(@"uni\Jogo.exe")).Engine == "Unity", "reconhece Unity");
+        Is(Analysis.All.Select(c => c.Id).Distinct().Count() == Analysis.All.Length, "cada corte tem um nome só");
+
+        static Display.Mode M(int w, int h, int hz, int bits = 32) => new() { Width = w, Height = h, Hz = hz, Bits = bits };
+        Display.Mode[] modes = [M(640, 480, 60), M(1280, 720, 60), M(1280, 720, 120), M(1366, 768, 60), M(1600, 900, 120), M(1024, 768, 60), M(1920, 1080, 120)];
+        Is(Display.Pick(M(1920, 1080, 120), modes) is { Width: 1280, Height: 720, Hz: 120 } && Display.Pick(M(1366, 768, 60), modes) is null && Display.Pick(M(1920, 1200, 60), modes) is null, "tela: perto de 720 linhas, no mesmo formato");
     }
 
     static void Upgrade()

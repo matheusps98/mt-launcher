@@ -26,6 +26,9 @@ class Game
     public List<uint> Touched { get; set; } = []; // ajustes do driver que este launcher mudou
     public bool GpuPref { get; set; }
     public Tune? Tune { get; set; }
+    public List<string> Cuts { get; set; } = []; // o que o jogador escolheu tirar (Analysis.All)
+    public List<string> Wrote { get; set; } = []; // ajustes do jogo que este launcher mudou
+    public bool Seen { get; set; } // a análise já foi mostrada
 }
 
 class Config
@@ -59,7 +62,7 @@ class Library
     public readonly History History = new(Path.Combine(Data, "history.json"));
     public readonly string GpuName, DriverVersion;
     public readonly int GpuGen;
-    readonly Pc pc;
+    public readonly Pc Pc;
 
     public Library()
     {
@@ -67,7 +70,7 @@ class Library
         C = File.Exists(File_) ? JsonSerializer.Deserialize<Config>(File.ReadAllText(File_))! : new();
         (GpuName, DriverVersion) = Gpu();
         GpuGen = Generation(GpuName);
-        pc = new(Math.Round(Tuner.Vram(), 1), GpuGen);
+        Pc = new(Math.Round(Tuner.Vram(), 1), GpuGen);
         if (!C.Compares && C.Profiles.All(p => p.Id != "puro")) C.Profiles.Add(Settings.Plain());
         C.Compares = true;
         if (C.RestorePlan != "") Ultra.RestoreAfterCrash();
@@ -286,43 +289,97 @@ class Library
     static bool Unreachable(Exception e) => e is IOException or UnauthorizedAccessException or InvalidOperationException;
     public static bool Tuned(Game g) => File.Exists(Originals(g));
 
+    // shortcut: com o launcher portátil em dois computadores, um jogo que guarda os ajustes na pasta do usuário (Unreal, Cities)
+    // tem uma cópia só dos originais; volte aos originais num computador antes de otimizar no outro.
+    Spot SpotOf(Game g) => Tuner.For(ExePath(g))?.At(ExePath(g)) ?? Analysis.Look(RootOf(g), ExePath(g), Pc).At ?? throw new FileNotFoundException();
+
+    /// Até a 1.4.0 o launcher só mudava os ajustes do nível, e não anotava quais.
+    List<string> Wrote(Game g) => g.Wrote.Count > 0 || !Tuned(g) || Tuner.For(ExePath(g)) is not { } r ? g.Wrote : [.. Tuner.Values(r, new() { Level = 0, Goal = 60 }, Pc).Keys];
+
     bool RestoreQuality(Game g)
     {
         if (!Tuned(g)) return false;
-        Tuner.Restore(ExePath(g), Originals(g));
+        Tuner.Restore(SpotOf(g), Originals(g), Wrote(g));
+        g.Wrote = [];
+        Save();
         return true;
     }
 
-    /// Devolve os ajustes originais dos jogos cujo perfil não mexe mais neles. Com o HD desconectado, fica para quando o jogo abrir.
+    string[] CutsOf(Game g) => ProfileOf(g).Id == "puro" ? [] : [.. g.Cuts];
+
+    /// Devolve os ajustes originais dos jogos em que nada mais mexe neles. Com o HD desconectado, fica para quando o jogo abrir.
     public void SettleQuality()
     {
-        foreach (var g in C.Games.Where(g => Tuned(g) && Settings.Get(ProfileOf(g), "tune") == "0").ToList())
+        foreach (var g in C.Games.Where(g => Tuned(g) && Settings.Get(ProfileOf(g), "tune") == "0" && CutsOf(g).Length == 0).ToList())
             try { RestoreQuality(g); } catch (Exception e) when (Unreachable(e)) { }
     }
 
-    /// Deixa o jogo no nível certo para este computador. True se foi o launcher que escolheu a qualidade.
-    bool Quality(Game g, Profile p, string exe, Report report)
+    /// Olha a pasta do jogo e diz o que dá para tirar dele neste computador.
+    public Found Analyze(Game g)
+    {
+        g.Seen = true;
+        Save();
+        return Analysis.Look(RootOf(g), ExePath(g), Pc);
+    }
+
+    public void SetCuts(Game g, string[] cuts)
+    {
+        g.Cuts = [.. Analysis.All.Select(c => c.Id).Intersect(cuts)];
+        if (g.Tune != null) g.Tune.Top = Tuner.Names.Length - 1; // o que era pesado antes pode caber agora
+        Save();
+    }
+
+    /// Deixa o jogo no nível certo para este computador e tira o que o jogador escolheu. Level diz se o launcher escolheu o nível.
+    (bool Level, string[] Cuts) Quality(Game g, Profile p, string exe, Report report)
     {
         var goal = int.Parse(Settings.Get(p, "tune"));
         try
         {
-            if (goal == 0) report("quality", RestoreQuality(g) ? "ok" : "skip", "Ajustes do próprio jogo");
-            else if (Tuner.For(exe) is null) report("quality", "skip", "Este jogo ainda não tem ajuste automático");
+            var recipe = goal == 0 ? null : Tuner.For(exe);
+            var cuts = CutsOf(g);
+            if (recipe is null && cuts.Length == 0)
+            {
+                if (goal == 0) report("quality", RestoreQuality(g) ? "ok" : "skip", "Ajustes do próprio jogo");
+                else report("quality", "skip", "Este jogo ainda não tem ajuste automático");
+                return default;
+            }
+            Dictionary<string, string> values = [];
+            List<string> done = [];
+            if (recipe != null)
+            {
+                if (g.Tune?.Goal != goal || g.Tune.Pc != Pc.ToString()) g.Tune = new() { Goal = goal, Level = Tuner.Start(Pc, goal), Pc = Pc.ToString() };
+                values = Tuner.Values(recipe, g.Tune, Pc);
+                done.Add($"nível {g.Tune.Name}, mirando {goal} FPS");
+            }
+            if (cuts.Length > 0)
+            {
+                report("quality", "run", "Vendo o que este jogo permite");
+                var found = Analysis.Look(RootOf(g), exe, Pc);
+                if (found.At is null && cuts.Any(c => c != Analysis.Screen) && found.Why == Analysis.Later) throw new FileNotFoundException();
+                cuts = [.. cuts.Where(found.Cuts.ContainsKey)];
+                foreach (var (key, value) in cuts.SelectMany(c => found.Cuts[c])) values[key] = value; // o corte ganha do nível
+                done.Add(cuts.Length == 1 ? "1 corte ligado" : $"{cuts.Length} cortes ligados");
+            }
+            if (values.Count == 0) RestoreQuality(g); // sobrou no máximo a resolução da tela
             else
             {
-                if (g.Tune?.Goal != goal || g.Tune.Pc != pc.ToString()) g.Tune = new() { Goal = goal, Level = Tuner.Start(pc, goal), Pc = pc.ToString() };
-                Tuner.Apply(exe, Originals(g), g.Tune, pc);
+                var was = Wrote(g);
+                g.Wrote = [.. was.Union(values.Keys)]; // anotado antes de gravar: se o launcher cair no meio, ainda dá para desfazer
                 Save();
-                report("quality", "ok", $"Nível {g.Tune.Name}, mirando {goal} FPS");
-                return true;
+                Tuner.Apply(SpotOf(g), Originals(g), was, values);
+                g.Wrote = [.. values.Keys];
             }
+            Save();
+            var text = string.Join(", ", done);
+            report("quality", "ok", char.ToUpper(text[0]) + text[1..]);
+            return (recipe != null, cuts);
         }
         catch (Exception e) when (Unreachable(e))
         {
             report("quality", "warn", (e is FileNotFoundException or DirectoryNotFoundException ? "O jogo ainda não criou o arquivo de ajustes. Ele abre como está, e na próxima vez o launcher ajusta"
                 : "Não deu para mudar a qualidade: " + e.Message.TrimEnd('.')) + ".");
+            return (false, [.. CutsOf(g).Where(c => c == Analysis.Screen)]);
         }
-        return false;
     }
 
     // ---- jogar ----
@@ -380,11 +437,11 @@ class Library
         if (!await Task.Run(() => File.Exists(exe))) throw new InvalidOperationException($"Não achei {exe}. Conecte o HD ou aponte a nova pasta do jogo.");
         report("files", "ok", g.Ssd == "pronta" ? "Abrindo da cópia no SSD" : "Abrindo de " + g.Root);
 
-        var tuned = await Task.Run(() => Quality(g, p, exe, report));
+        var (tuned, cuts) = await Task.Run(() => Quality(g, p, exe, report));
         try
         {
             var want = Settings.Driver(p, GpuGen);
-            if (tuned) want.Remove(Settings.SrMode); // o nível já escolhe o modo do DLSS no próprio jogo
+            if (tuned || cuts.Contains("res")) want.Remove(Settings.SrMode); // o modo do DLSS já foi escolhido no próprio jogo
             if (GpuName != "") ApplyDriver(g, want);
             SetGpuPref(g, Settings.Get(p, "gpu") == "nvidia");
             if (GpuName == "") report("driver", "skip", "Sem placa NVIDIA, os ajustes de driver ficam de fora");
@@ -412,6 +469,7 @@ class Library
             }
 
             report("start", "run", "Abrindo o jogo");
+            if (cuts.Contains(Analysis.Screen)) Display.Lower();
             open = new(RootOf(g), exe);
             try
             {
@@ -422,7 +480,7 @@ class Library
             g.LastDriver = DriverVersion;
             Save();
             var limit = int.Parse(Settings.Get(p, "fps"));
-            var label = p.Name + (limit == 0 ? "" : $", até {limit} FPS") + (tuned ? $", nível {g.Tune!.Name}" : "");
+            var label = p.Name + (limit == 0 ? "" : $", até {limit} FPS") + (tuned ? $", nível {g.Tune!.Name}" : "") + (cuts.Length == 0 ? "" : cuts.Length == 1 ? ", 1 corte" : $", {cuts.Length} cortes");
             match = (g.Id, new(label), tuned ? g.Tune : null, Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit));
             await Follow(open, match.Value.Log, p, report);
         }
@@ -490,6 +548,7 @@ class Library
 
     public void EndSession()
     {
+        Display.Back();
         Admin.Send("ultra off");
         Ultra.RestoreOthers();
         RestorePlan();

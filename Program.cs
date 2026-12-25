@@ -246,6 +246,11 @@ class Main : Form
                 break;
             case "rename": if (Str("name").Trim() is { Length: > 0 } n && n != G().Name) { G().Name = n; lib.Art.Forget(G().Id); lib.Save(); } break;
             case "remove": Idle(); lib.Remove(G()); break;
+            case "analyze": { var g = G(); return await Task.Run(() => lib.Analyze(g)) is var f ? new { f.Engine, f.At?.File, Cuts = f.Cuts.Keys, f.Why, lib.Pc.Vram } : null; }
+            case "cuts":
+                lib.SetCuts(G(), a.GetProperty("cuts").Deserialize<string[]>()!);
+                await Settle();
+                break;
             case "useProfile": G().ProfileId = Str("profile"); lib.Save(); await Settle(); break;
             case "saveProfile":
                 var p = a.GetProperty("profile").Deserialize<Profile>(Json)!;
@@ -369,9 +374,9 @@ class Main : Form
         return new
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
-            settings = Settings.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
+            settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

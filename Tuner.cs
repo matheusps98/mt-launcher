@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
+using Hit = System.Text.RegularExpressions.Match;
 
 /// Nível de qualidade que o launcher acertou para um jogo, medindo as partidas.
 class Tune
@@ -18,7 +19,10 @@ class Tune
 record Pc(double Vram, int Gen);
 
 /// Onde um jogo guarda a qualidade, a partir da pasta do .exe, e o que gravar: (nível, nível das texturas, computador, FPS desejado).
-record Recipe(string File, string Section, Func<int, int, Pc, int, string> Values);
+record Recipe(string File, string Section, Func<int, int, Pc, int, string> Values)
+{
+    public Spot At(string exe) => new(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe)!, File)), Section);
+}
 
 /// Ajusta a qualidade do próprio jogo a este computador. Só muda os ajustes que o menu do jogo também muda.
 static class Tuner
@@ -62,7 +66,7 @@ static class Tuner
         {
             t.Top = Math.Max(0, was - 1);
             t.Level = Math.Max(0, was - (typical < goal * .6 ? 2 : 1));
-            t.Note = was == 0 ? $"{now}, abaixo da meta de {goal}. Este computador não alcança a meta neste jogo: escolha uma menor."
+            t.Note = was == 0 ? $"{now}, abaixo da meta de {goal}. Escolha uma meta menor ou ligue mais cortes na ficha Análise."
                 : $"{now}, abaixo da meta de {goal}. A próxima partida abre no {t.Name}.";
         }
         // Com o jogo preso no limite não dá para ver a folga: se ficou liso, vale tentar o nível de cima uma vez.
@@ -76,63 +80,102 @@ static class Tuner
 
     // ---- gravar no jogo ----
 
-    static Dictionary<string, string> Pairs(string values) => values.Split(' ').Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1]);
-    static string FileOf(Recipe r, string exe) => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe)!, r.File));
-
-    public static void Apply(string exe, string backup, Tune t, Pc pc)
+    /// O que gravar para o nível atual.
+    public static Dictionary<string, string> Values(Recipe r, Tune t, Pc pc)
     {
-        var r = For(exe)!;
-        var file = FileOf(r, exe);
-        var text = Read(file);
         var tex = Math.Min(t.Level, pc.Vram switch { < 3 => 1, < 5 => 2, _ => 4 }); // textura maior que a memória da placa trava o jogo
-        var tuned = Set(text, r.Section, Pairs(r.Values(t.Level, tex, pc, t.Goal)));
+        return Analysis.Pairs(r.Values(t.Level, tex, pc, t.Goal));
+    }
+
+    /// Grava os ajustes por cima dos originais, desfazendo antes o que foi gravado da última vez (wrote).
+    public static void Apply(Spot at, string backup, IEnumerable<string> wrote, IReadOnlyDictionary<string, string> values)
+    {
+        var text = Read(at);
+        var tuned = Set(at, File.Exists(backup) ? Undo(at, text, Read(backup), wrote) : text, values);
         if (!File.Exists(backup)) Write(backup, text);
-        if (tuned != text) Write(file, tuned);
+        if (tuned != text) Write(at.File, tuned);
     }
 
     /// Devolve só os ajustes que o launcher mudou; o resto fica como o jogador deixou.
-    public static void Restore(string exe, string backup)
+    public static void Restore(Spot at, string backup, IEnumerable<string> wrote)
     {
-        if (For(exe) is { } r)
-        {
-            string file = FileOf(r, exe), before = Read(backup);
-            var keys = Pairs(r.Values(0, 0, new(0, 0), 60)).Keys.Where(k => Get(before, r.Section, k) != null);
-            Write(file, Set(Read(file), r.Section, keys.ToDictionary(k => k, k => Get(before, r.Section, k)!)));
-        }
+        var before = Read(backup);
+        var text = Undo(at, Read(at), before, wrote);
+        if (before == "" && text.Trim() == "") File.Delete(at.File); // o arquivo só existia por nossa causa
+        else Write(at.File, text);
         File.Delete(backup);
     }
 
-    // Latin1 guarda cada byte como está, então o que não é nosso no arquivo não muda.
-    static string Read(string file) => File.ReadAllText(file, Encoding.Latin1);
+    static string Undo(Spot at, string text, string before, IEnumerable<string> keys)
+    {
+        foreach (var key in keys)
+            text = Get(at, before, key) is { } old ? Set(at, text, new Dictionary<string, string> { [key] = old }) : Drop(at, text, key);
+        // a seção que o launcher criou some junto com o último ajuste
+        return at.Form == Layout.Unreal && !before.Contains($"[{at.Section}]") ? Regex.Replace(text, $@"(\r?\n\r?\n)?\[{at.Section}\]\s*(?=\[|$)", m => m.Index + m.Length == text.Length ? "" : m.Groups[1].Value) : text;
+    }
+
+    // Latin1 guarda cada byte como está, então o que não é nosso no arquivo não muda. O Unreal às vezes grava em UTF-16.
+    public static string Read(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        return (bytes is [0xFF, 0xFE, ..] ? Encoding.Unicode : Encoding.Latin1).GetString(bytes);
+    }
+    static string Read(Spot at) => at.Form == Layout.Unreal && !File.Exists(at.File) ? "" : Read(at.File);
     static void Write(string file, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file + ".mt-tmp", text, Encoding.Latin1);
+        File.WriteAllBytes(file + ".mt-tmp", (text.StartsWith('\uFEFF') ? Encoding.Unicode : Encoding.Latin1).GetBytes(text));
         File.Move(file + ".mt-tmp", file, true);
     }
 
     static (int From, int To) Bounds(string text, string section)
     {
         var from = text.IndexOf($"[{section}]", StringComparison.Ordinal);
-        if (from < 0) throw new InvalidOperationException("o arquivo de ajustes está num formato diferente");
+        if (from < 0) return (-1, -1);
         var to = text.IndexOf("\n[", from, StringComparison.Ordinal);
         return (from, to < 0 ? text.Length : to);
     }
-    static Regex Line(string key) => new($@"(?<=\n{Regex.Escape(key)}[ \t]*=)[^;\r\n]*?(?=[ \t]*(;|\r|\n|$))");
 
-    public static string? Get(string text, string section, string key)
+    /// Onde está o valor de um ajuste. Em Cities a chave é "Grupo.ajuste", e o grupo é o bloco que termina com o nome dele.
+    static Hit? Value(Spot at, string text, string key)
     {
-        var (from, to) = Bounds(text, section);
-        return Line(key).Match(text[from..to]) is { Success: true } m ? m.Value : null;
+        if (at.Form == Layout.Cities)
+        {
+            var dot = key.IndexOf('.');
+            return new Regex($@"(?<=""{key[(dot + 1)..]}"": )[^,\r\n]+(?=[^{{}}]*""@type"": ""Game\.Settings\.{key[..dot]}"")").Match(text);
+        }
+        var (from, to) = Bounds(text, at.Section);
+        // shortcut: num arquivo do Unreal com o mesmo ajuste repetido na seção, só o primeiro muda.
+        return from < 0 ? null : new Regex($@"(?<=\n{Regex.Escape(key)}[ \t]*=)[^;\r\n]*?(?=[ \t]*(;|\r|\n|$))").Match(text, from, to - from);
     }
 
-    /// Ajuste que não existe nesta versão do jogo é ignorado.
-    public static string Set(string text, string section, IReadOnlyDictionary<string, string> values)
+    public static string? Get(Spot at, string text, string key) => Value(at, text, key) is { Success: true } m ? m.Value : null;
+
+    /// Ajuste que não existe nesta versão do jogo é ignorado, menos no Unreal 4 e 5, onde ele é acrescentado.
+    public static string Set(Spot at, string text, IReadOnlyDictionary<string, string> values)
     {
-        var (from, to) = Bounds(text, section);
-        var part = text[from..to];
-        foreach (var (key, value) in values) part = Line(key).Replace(part, value, 1);
-        return text[..from] + part + text[to..];
+        if (at.Form == Layout.Ini && values.Count > 0 && Bounds(text, at.Section).From < 0) throw new InvalidOperationException("o arquivo de ajustes está num formato diferente");
+        var line = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
+        foreach (var (key, value) in values)
+        {
+            if (Value(at, text, key) is { Success: true } m) text = text[..m.Index] + value + text[(m.Index + m.Length)..];
+            else if (at.Form == Layout.Unreal)
+            {
+                if (Bounds(text, at.Section).From < 0) text += (text == "" ? "" : line + line) + $"[{at.Section}]" + line;
+                var head = text.IndexOf($"[{at.Section}]", StringComparison.Ordinal) + at.Section.Length + 2;
+                text = text[..head] + line + key + "=" + value + text[head..];
+            }
+        }
+        return text;
+    }
+
+    static string Drop(Spot at, string text, string key)
+    {
+        if (at.Form == Layout.Cities || Value(at, text, key) is not { Success: true } m) return text;
+        int start = text.LastIndexOf('\n', m.Index), end = text.IndexOf('\n', m.Index);
+        if (text[start - 1] == '\r') start--;
+        if (end > 0 && text[end - 1] == '\r') end--;
+        return text[..start] + (end < 0 ? "" : text[end..]);
     }
 
     // ---- computador ----

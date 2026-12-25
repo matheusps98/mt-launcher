@@ -161,7 +161,7 @@ function front(g) {
   if (running() === g) return `<p class="now">Jogo aberto</p><div class="launch">${btn('back', key(0) + ic('play') + 'Voltar ao jogo', 'play')}${btn('end', key(1) + 'Finalizar jogo', 'btn end')}</div>`;
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
   <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', key(0) + ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}
-    <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button></div></div></div>${g.last ? recap(g.last) : ''}`;
+    <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button><button data-sheet="analise" class="btn">${ic('analise')}${g.cuts.length ? `Análise: ${g.cuts.length} ${g.cuts.length === 1 ? 'corte' : 'cortes'}` : 'Análise'}</button></div></div></div>${g.last ? recap(g.last) : ''}`;
 }
 
 const copying = g => S.job.kind === 'copy' && S.job.game === g.id;
@@ -254,7 +254,7 @@ const part = (...html) => `<div class="part">${html.join('')}</div>`;
 
 // o launcher está cuidando da qualidade deste jogo?
 const tuning = g => g.tunable && value(profileOf(g), 'tune') !== '0';
-const tuneNote = g => !g.tunable ? `<p class="locked">Por enquanto, só God of War e Batman: Arkham Knight. ${esc(g.name)} abre com os ajustes dele.</p>`
+const tuneNote = g => !g.tunable ? `<p class="locked">O nível automático só existe em God of War e Batman: Arkham Knight. Para ${esc(g.name)}, escolha o que tirar na análise.</p><button data-sheet="analise" class="btn">Abrir a análise</button>`
   : !tuning(g) ? '' : `<p class="level">${g.tune?.goal === +value(profileOf(g), 'tune') ? esc(g.tune.note || `Nível ${g.tune.name}. Jogue pelo menos 2 minutos e o launcher mede se está certo.`) : 'O nível é escolhido quando você apertar Jogar.'}</p>${g.tuned ? btn('untune', 'Voltar aos ajustes originais', 'btn quiet') : ''}`;
 function settingsSheet(group, g) {
   const p = profileOf(g);
@@ -287,6 +287,7 @@ const SHEETS = {
   perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
     + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)],
   partidas: matchSheet,
+  analise: analysisSheet,
   arquivos: g => {
     const busy = S.job.kind !== '';
     return ['Este jogo', part(`<p>${!g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
@@ -321,12 +322,13 @@ function drawSheet() {
   <div class="body"><div class="head"><h2 id="sheetTitle">${title}</h2>${btn('close', key(1) + 'Fechar', 'btn quiet')}</div>${body}</div>`;
   d.querySelector('.body').scrollTop = top ?? 0;
 }
-const tabs = () => [['perfis', 'Perfis'], ['partidas', 'Partidas'], ...tags(game())];
+const tabs = () => [['perfis', 'Perfis'], ['partidas', 'Partidas'], ['analise', 'Análise'], ...tags(game())];
 let lastSheet = 'Desempenho'; // o botão X volta para a última ficha aberta
 let byCell; // aberto por uma ficha da tela, e não pelo botão X
 function openSheet(name) {
   if (!$('#sheet').open) byCell = !!document.activeElement.closest('[data-sheet]');
   sheet = lastSheet = name;
+  if (name === 'analise') look(game());
   drawSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
   $('#sheet .body').scrollTop = 0;
@@ -356,9 +358,18 @@ function onStep({ game: id, step, state, text, pct }) {
 
 // ---- ações ----
 const actions = {
-  add: () => act('add', {}),
+  add: async () => {
+    const old = new Set(S.games.map(g => g.id));
+    await act('add', {});
+    const fresh = S.games.filter(g => !old.has(g.id));
+    if (!fresh.length) return;
+    select(fresh[0].id);
+    if (fresh.length === 1) openSheet('analise');
+    else toast(`${fresh.length} jogos adicionados. A análise de cada um aparece antes da primeira partida.`, true);
+  },
   play: async () => {
     const r = running(), next = game();
+    if (next.fresh) return openSheet('analise'); // jogo novo: primeiro a análise, e de lá se joga
     if (r) {
       if (!await ask(`Finalizar ${r.name} e abrir ${next.name}? O que não foi salvo em ${r.name} se perde.`, 'Finalizar e abrir')) return;
       swapping = true;
@@ -378,6 +389,7 @@ const actions = {
   untune: async () => {
     const p = profileOf(game());
     p.values.tune = '0';
+    await setCuts(game(), []);
     await act('saveProfile', { profile: p });
     toast(game().tuned ? 'Os ajustes originais voltam na próxima vez que o jogo abrir com o HD conectado.' : 'Ajustes originais do jogo de volta.', !game().tuned);
   },
@@ -443,6 +455,7 @@ function pass(step) {
   if (document.activeElement.closest('#track')) $(`[data-game="${next.id}"]`).focus({ preventScroll: true });
 }
 function choose(name, v) {
+  if (name === 'cortes') return setCuts(game(), some(game(), PRESETS.find(([id]) => id === v)[2]));
   if (name === 'segurar') return act('padHold', { ms: +v });
   if (name === 'big') return act('bigStart', { on: v === 'on' });
   if (name === 'fechado') return act('padAlways', { on: v === 'on' });
@@ -468,6 +481,7 @@ document.addEventListener('click', e => {
   }
   else if (d.sheet) openSheet(d.sheet);
   else if (d.seg) choose(d.seg, d.v);
+  else if (d.cut) toggleCut(d.cut);
   else if (d.match) { match = +d.match; draw(); $('.plot')?.scrollIntoView({ block: 'nearest' }); }
   else actions[d.act]?.(d);
 });

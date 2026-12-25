@@ -43,6 +43,7 @@ function advice(m, g) {
   if (m.free < 1) say.push(`<p>A memória livre chegou a ${num(m.free, 1)} GB. Feche o navegador e outros programas pesados antes de jogar.</p>`);
   if (m.profile.includes(', nível ') && g.tune?.note) say.push(`<p>${esc(g.tune.note)}</p>`);
   else if (m.fps && g.tunable && !tuning(g) && p.id !== 'puro') say.push(`<p>O launcher pode acertar a qualidade de ${esc(g.name)} para este PC: você escolhe o FPS, e ele muda sombras, texturas e efeitos até chegar lá.</p><button data-sheet="Imagem" class="btn">Escolher o FPS</button>`);
+  if (m.fps && m.fps < 50 && p.id !== 'puro') say.push(`<p>Ficou abaixo de 50 FPS. A análise mostra o que dá para tirar da imagem de ${esc(g.name)} para ele rodar melhor.</p><button data-sheet="analise" class="btn">Abrir a análise</button>`);
   const cap = caps.findLast(c => c && c <= (m.fps + m.low) / 2);
   if (m.fps && !tuning(g) && m.low < m.fps * .9 && value(p, 'fps') === '0' && cap)
     say.push(`<p>O FPS varia bastante. Um limite de ${cap} deve deixar o jogo mais liso e a placa mais fria. Vale para todos os jogos do perfil ${esc(p.name)}.</p>${btn('cap', `Limitar em ${cap} FPS`, 'btn', `data-cap="${cap}"`)}`);
