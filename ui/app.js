@@ -520,7 +520,7 @@ function move(dx, dy) {
   for (const b of all) {
     const r = b.getBoundingClientRect(), [bx, by] = mid(r), along = (bx - x) * dx + (by - y) * dy;
     const gap = dy ? Math.max(0, r.left - a.right, a.left - r.right) : Math.max(0, r.top - a.bottom, a.top - r.bottom);
-    if (b === from || along < 4 || (dx && gap) || (from.closest('#track') && b.closest('#track'))) continue;
+    if (b === from || along < 4 || (dx && gap) || (from.closest('#track') && b.closest('#track')) || (dy && from.closest('.tabs') !== b.closest('.tabs'))) continue; // para cima e para baixo não troca de coluna
     const s = along + (dy ? gap * .3 + Math.abs(bx - x) * .05 : 0);
     if (s < score) [best, score] = [b, s];
   }

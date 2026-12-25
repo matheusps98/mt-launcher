@@ -12,6 +12,7 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 
 - **Perfis:** Mais FPS, Equilibrado, Mais qualidade e Sem otimização, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
 - **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War e Batman: Arkham Knight.
+- **Análise e cortes para PC fraco:** antes da primeira partida, o launcher olha o jogo e mostra o que dá para tirar da imagem, da profundidade de campo aos personagens de massinha.
 - **Pré-carga:** lê parte do jogo do HD para a memória antes de abrir.
 - **Shaders:** avisa quando um driver novo vai forçar a recompilação e pode tirar o limite do cache do driver.
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
@@ -43,6 +44,29 @@ Medido no menu do God of War, em 1080p, no mesmo notebook:
 Em Batman: Arkham Knight, os ajustes foram conferidos só até a tela inicial. O ganho de FPS ainda não foi medido.
 
 Para saber quanto o launcher ajuda, jogue o mesmo trecho com o perfil Sem otimização e depois com o seu. A ficha Partidas compara os dois.
+
+## Análise e cortes para PC fraco
+
+A análise abre sozinha quando você adiciona um jogo ou aperta Jogar num jogo novo. Depois, fica no botão Análise. São 17 cortes, em três grupos:
+
+- **Quase não muda a imagem:** profundidade de campo, desfoque de movimento, brilho e efeitos de lente.
+- **Muda um pouco:** suavização de bordas, sombra de contato, reflexos, névoa, sombras mais simples, partículas.
+- **Muda muito:** sombras, luz indireta, grama e folhas, detalhes ao longe, texturas pixeladas, personagens de massinha, resolução 3D pela metade, tela em baixa resolução.
+
+Dá para ligar um por um ou escolher um pronto: Sem perder imagem, PC fraco ou Massa de modelar. O launcher sugere um pela memória da placa de vídeo.
+
+| Jogo | O que dá para tirar |
+|---|---|
+| God of War, Batman: Arkham Knight, Cities: Skylines II | O que o arquivo de ajustes do jogo permite |
+| Outros em Unreal Engine 3 | O que o arquivo de ajustes do jogo permite |
+| Unreal Engine 4 e 5 | Quase tudo, depois de abrir o jogo uma vez |
+| Outros motores | Só a resolução da tela |
+| Jogos com proteção contra trapaça | Só a resolução da tela: mudar os arquivos pode banir a conta |
+
+- Os cortes valem para um jogo só. Escolher Nada devolve os ajustes originais.
+- Um jogo em Unreal pode ignorar algum corte, porque cada estúdio muda o motor do seu jeito.
+- A tela em baixa resolução só dura enquanto o jogo está aberto.
+- Os cortes foram testados com jogos falsos e cópias de arquivos de ajustes reais. O visual e o ganho de FPS nos jogos de verdade ainda não foram medidos.
 
 ## Com o controle
 
