@@ -14,15 +14,42 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 - **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War e Batman: Arkham Knight.
 - **Análise e cortes para PC fraco:** antes da primeira partida, o launcher olha o jogo e mostra o que dá para tirar da imagem, da profundidade de campo aos personagens de massinha.
 - **Pré-carga:** aprende quais arquivos o jogo usa para abrir e, da segunda vez em diante, lê esses arquivos do HD na frente dele, sem fazer você esperar. O ganho é pequeno: num HD USB, com nada na memória, o God of War chegou ao menu em 70 e 71 s, contra 74, 75 e 76 s sem ela. No Batman, mesmo com tudo já na memória, o ganho não passou de 4 s.
+- **Conferência antecipada:** alguns jogos passam por milhares de arquivos ao abrir, e o antivírus do Windows confere cada um. Num HD isso vira uma parada longa. Com o jogo escolhido na tela, o launcher já vai abrindo esses arquivos, para o antivírus terminar antes. Os números estão mais abaixo.
 - **Shaders:** avisa quando um driver novo vai forçar a recompilação, pode tirar o limite do cache do driver e, em jogos Unreal 4 e 5, pede que os shaders sejam criados no carregamento.
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico, memória devolvida por eles quando sobra pouca e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
 - **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde.
+
+Com menos de 6 GB de memória livre, a tela mostra quais programas mais ocupam espaço e oferece fechá-los pela janela deles. Se houver algo por salvar, o programa pergunta.
 
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
 
 ## Ao fechar o jogo
 
 O relatório da partida abre sozinho: FPS médio, 1% mais lento, travadas, temperaturas e memória livre, com um gráfico do começo ao fim e o que dá para melhorar. A ficha Partidas guarda as 30 últimas de cada jogo e compara os perfis. Conta só o tempo com o jogo na frente, e partidas com menos de um minuto ficam de fora.
+
+## Cópia dos saves
+
+Ao fechar o jogo, o launcher guarda uma cópia dos saves no próprio PC, para o caso de o HD falhar ou um save estragar. Ficam as 5 últimas de cada jogo, em Este jogo > Saves, com um botão para voltar a qualquer uma. Os saves do momento viram uma cópia antes, para dar para desfazer, e a troca só acontece se a cópia estiver inteira.
+
+- São procurados na pasta do jogo e nas pastas do usuário com o nome dele (Documentos, Jogos Salvos e AppData). Se o jogo guarda em uma pasta com outro nome, o launcher não acha e avisa quando você aperta Copiar agora.
+- Saves que somam mais de 1 GB não são copiados.
+- Tirar o jogo da lista não apaga as cópias. Elas ficam em `%LOCALAPPDATA%\MT Launcher\saves`.
+
+## HD externo
+
+- Se o HD parar de responder, o launcher abre em 5 segundos mesmo assim, avisa qual disco é e libera os outros jogos.
+- A conferência antecipada abre 4 arquivos por vez e para sozinha se o HD ficar 3 segundos sem andar.
+- Jogos com mais de 16 mil arquivos, como o God of War, ficam de fora dela: o antivírus esqueceria os primeiros antes do fim.
+
+Quanto o Batman: Arkham Knight (6.378 arquivos) ficou parado ao abrir, num HD USB de 5.400 rpm, depois de o antivírus já ter esquecido os arquivos dele:
+
+| Como foi aberto | Segundos parado |
+|---|---|
+| Sem o launcher | 42, 51 e 60 |
+| Jogar apertado logo que o launcher abriu | 48 |
+| Jogar apertado depois de 30 s com o jogo na tela | 10, 12 e 16 |
+
+Ou seja, só ajuda se o jogo ficar um pouco na tela antes. Quando o antivírus ainda lembra dos arquivos, o jogo já abre rápido (5 a 6 s) com ou sem o launcher.
 
 ## Otimizar para este PC
 
