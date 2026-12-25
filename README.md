@@ -32,6 +32,16 @@ Fica em Ajustes > Imagem e vem desligado. São cinco níveis, de Mínimo a Máxi
 - Só muda ajustes que o menu do jogo também muda, no arquivo do próprio jogo. Os originais ficam guardados e voltam quando você escolhe "Não mexer".
 - Um jogo que exige mais do que o computador tem continua pesado até no nível Mínimo.
 
+Medido no menu do God of War, em 1080p, no mesmo notebook:
+
+| Placa | Nível | FPS |
+|---|---|---|
+| RTX 3050 6 GB | Alto | 79 |
+| RTX 3050 6 GB | Mínimo | 113 |
+| Vídeo integrado Intel UHD | Mínimo | 15 |
+
+Em Batman: Arkham Knight, os ajustes foram conferidos só até a tela inicial. O ganho de FPS ainda não foi medido.
+
 Para saber quanto o launcher ajuda, jogue o mesmo trecho com o perfil Sem otimização e depois com o seu. A ficha Partidas compara os dois.
 
 ## Com o controle
