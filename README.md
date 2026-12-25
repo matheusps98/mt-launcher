@@ -14,8 +14,8 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 - **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War e Batman: Arkham Knight.
 - **Análise e cortes para PC fraco:** antes da primeira partida, o launcher olha o jogo e mostra o que dá para tirar da imagem, da profundidade de campo aos personagens de massinha.
 - **Pré-carga:** lê parte do jogo do HD para a memória antes de abrir.
-- **Shaders:** avisa quando um driver novo vai forçar a recompilação e pode tirar o limite do cache do driver.
-- **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
+- **Shaders:** avisa quando um driver novo vai forçar a recompilação, pode tirar o limite do cache do driver e, em jogos Unreal 4 e 5, pede que os shaders sejam criados no carregamento.
+- **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico, memória devolvida por eles quando sobra pouca e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
 - **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde.
 
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
@@ -29,7 +29,7 @@ O relatório da partida abre sozinho: FPS médio, 1% mais lento, travadas, tempe
 Fica em Ajustes > Imagem e vem desligado. São cinco níveis, de Mínimo a Máximo.
 
 - O primeiro nível sai da memória da placa de vídeo. Depois, quem decide é a medição: se a partida ficou abaixo do FPS escolhido, a próxima abre um ou dois níveis abaixo; se sobrou desempenho, um acima. Partidas com menos de 2 minutos ou na bateria não contam.
-- Com placa RTX usa DLSS. Nas outras, inclusive vídeo integrado, usa FSR.
+- No God of War, com placa RTX usa DLSS; nas outras, inclusive vídeo integrado, usa FSR. O Batman não tem nenhum dos dois, então o nível Mínimo baixa a resolução da tela enquanto ele está aberto.
 - Só muda ajustes que o menu do jogo também muda, no arquivo do próprio jogo. Os originais ficam guardados e voltam quando você escolhe "Não mexer".
 - Um jogo que exige mais do que o computador tem continua pesado até no nível Mínimo.
 
@@ -41,19 +41,39 @@ Medido no menu do God of War, em 1080p, no mesmo notebook:
 | RTX 3050 6 GB | Mínimo | 113 |
 | Vídeo integrado Intel UHD | Mínimo | 15 |
 
-Em Batman: Arkham Knight, os ajustes foram conferidos só até a tela inicial. O ganho de FPS ainda não foi medido.
-
 Para saber quanto o launcher ajuda, jogue o mesmo trecho com o perfil Sem otimização e depois com o seu. A ficha Partidas compara os dois.
 
 ## Análise e cortes para PC fraco
 
-A análise abre sozinha quando você adiciona um jogo ou aperta Jogar num jogo novo. Depois, fica no botão Análise. São 17 cortes, em três grupos:
+A análise abre sozinha quando você adiciona um jogo ou aperta Jogar num jogo novo. Depois, fica no botão Análise. São 18 cortes, em três grupos:
 
 - **Quase não muda a imagem:** profundidade de campo, desfoque de movimento, brilho e efeitos de lente.
-- **Muda um pouco:** suavização de bordas, sombra de contato, reflexos, névoa, sombras mais simples, partículas.
+- **Muda um pouco:** suavização de bordas, sombra de contato, reflexos, névoa, sombras mais simples, texturas mais leves, partículas.
 - **Muda muito:** sombras, luz indireta, grama e folhas, detalhes ao longe, texturas pixeladas, personagens de massinha, resolução 3D pela metade, tela em baixa resolução.
 
-Dá para ligar um por um ou escolher um pronto: Sem perder imagem, PC fraco ou Massa de modelar. O launcher sugere um pela memória da placa de vídeo.
+Dá para ligar um por um ou escolher um pronto: Sem perder imagem, PC fraco ou Massa de modelar. Os dois últimos também baixam a resolução. O launcher sugere um pela memória da placa de vídeo.
+
+Medido com o teste de desempenho do próprio Batman: Arkham Knight, no vídeo integrado Intel UHD de um i7-13650HX:
+
+| Cortes | Tela | FPS mínimo | FPS médio |
+|---|---|---|---|
+| Nenhum | 1080p | 8 | 12 |
+| Sem perder imagem | 1080p | 9 | 14 |
+| Nenhum | 720p | 15 | 21 |
+| PC fraco | 720p | 20 | 29 |
+| Massa de modelar | 720p | 23 | 31 |
+
+Uma medição de cada. Texturas mais leves também baixam a memória usada pelo jogo, de 8 para 6 GB. Numa RTX 3050, onde o jogo já passa de 100 FPS, Sem perder imagem rendeu só 5% a mais.
+
+No menu do God of War, com o mesmo vídeo integrado e as texturas e efeitos que já estavam no jogo:
+
+| Cortes | Tela | FPS |
+|---|---|---|
+| Nenhum | 1080p | 6 |
+| PC fraco | 720p | 12 |
+| Massa de modelar | 720p | 21 |
+
+O God of War triplica, mas continua lento demais para jogar nesse vídeo. O launcher não faz um jogo pesado rodar bem em qualquer computador.
 
 | Jogo | O que dá para tirar |
 |---|---|
@@ -66,7 +86,7 @@ Dá para ligar um por um ou escolher um pronto: Sem perder imagem, PC fraco ou M
 - Os cortes valem para um jogo só. Escolher Nada devolve os ajustes originais.
 - Um jogo em Unreal pode ignorar algum corte, porque cada estúdio muda o motor do seu jeito.
 - A tela em baixa resolução só dura enquanto o jogo está aberto.
-- Os cortes foram testados com jogos falsos e cópias de arquivos de ajustes reais. O visual e o ganho de FPS nos jogos de verdade ainda não foram medidos.
+- Em Unreal Engine 4 e 5, os cortes e o preparo dos shaders foram testados só na gravação dos arquivos. Nenhum jogo desses foi aberto para medir.
 
 ## Com o controle
 
@@ -97,7 +117,7 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 ## Bom saber
 
 - Os ajustes de driver exigem placa NVIDIA. Sem ela, o resto funciona.
-- Jogos de PC compilam os próprios shaders. Nenhum launcher faz isso por eles antes de abrir.
+- Jogos de PC compilam os próprios shaders. Nenhum launcher faz isso por eles antes de abrir. O que dá para fazer, em Unreal 4 e 5, é pedir que o jogo crie os shaders no carregamento em vez de no meio da partida: Ajustes > Desempenho > Preparar shaders. Vem desligado, porque gasta mais memória e o carregamento demora mais.
 - FPS, temperatura do processador e ventoinhas exigem administrador. O instalador cria uma tarefa do Windows para isso, então ele não pergunta a cada jogo. Só um ajudante separado usa essa permissão; o launcher e os jogos rodam sem ela.
 - O overlay não toca no jogo: conta os quadros pelos eventos do Windows. Em tela cheia exclusiva antiga ele pode não aparecer; use janela sem borda.
 - O controle das ventoinhas usa a interface da própria Dell. Em outras marcas, o resto do modo ultra funciona e as ventoinhas ficam por conta do notebook.

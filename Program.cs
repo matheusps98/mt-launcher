@@ -189,6 +189,7 @@ class Main : Form
             try { Post(new { id, data = await Dispatch(m.GetProperty("m").GetString()!, m.GetProperty("a")) }); }
             catch (OperationCanceledException) { Post(new { id, error = "Cancelado" }); }
             catch (Exception x) when (x is InvalidOperationException or IOException or UnauthorizedAccessException or DllNotFoundException) { Post(new { id, error = x.Message }); }
+            catch (Exception x) { Post(new { id, error = "Erro do launcher: " + x.Message }); } // sem resposta, a página ficaria esperando para sempre
         };
         core.Navigate(Origin + "index.html");
     }

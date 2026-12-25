@@ -31,6 +31,7 @@ static class Analysis
         new("ssr", 2, "Tirar reflexos", "Água e chão molhado não refletem a cena."),
         new("fog", 2, "Tirar névoa e raios de luz", "O ar fica limpo, e as nuvens podem sumir."),
         new("shade", 2, "Simplificar sombras", "As sombras ficam borradas e aparecem só de perto."),
+        new("tex", 2, "Texturas mais leves", "Perdem nitidez de perto e gastam bem menos memória."),
         new("fx", 2, "Menos partículas", "Fumaça, chuva, faíscas e marcas no chão diminuem."),
         new("noshade", 3, "Tirar sombras", "Nada projeta sombra em movimento."),
         new("light", 3, "Tirar luz indireta", "Interiores ficam mais escuros. Costuma pesar muito em jogos novos."),
@@ -53,6 +54,7 @@ static class Analysis
         ["ssr"] = "r.SSR.Quality=0 r.Lumen.Reflections.Allow=0",
         ["fog"] = "r.VolumetricFog=0 r.LightShaftQuality=0 r.VolumetricCloud=0",
         ["shade"] = "r.Shadow.MaxResolution=512 r.Shadow.MaxCSMResolution=512 r.Shadow.CSM.MaxCascades=1 r.Shadow.DistanceScale=0.5 r.Shadow.Virtual.Enable=0",
+        ["tex"] = "r.Streaming.MipBias=1 r.Streaming.LimitPoolSizeToVRAM=1",
         ["fx"] = "r.EmitterSpawnRateScale=0.3 r.ParticleLightQuality=0 r.RefractionQuality=0 fx.Niagara.QualityLevel=0",
         ["noshade"] = "r.ShadowQuality=0",
         ["light"] = "r.Lumen.DiffuseIndirect.Allow=0",
@@ -62,6 +64,10 @@ static class Analysis
         ["clay"] = "r.MaterialQualityLevel=0 r.DetailMode=0 r.SkeletalMeshLODBias=2 r.StaticMeshLODDistanceScale=3 r.SSS.Quality=0",
         ["res"] = "r.ScreenPercentage=50",
     };
+
+    /// Unreal 4 e 5 criam cada shader na hora em que ele aparece, e o jogo trava um instante. Isto adianta para o carregamento
+    /// e guarda em disco os que já foram usados. No Unreal 3 já é assim.
+    public static readonly Dictionary<string, string> Shaders = Pairs("r.CreateShadersOnLoad=1 niagara.CreateShadersOnLoad=1 D3D12.PSO.DiskCache=1 D3D12.PSO.DriverOptimizedDiskCache=1");
 
     // Unreal 3: seção [SystemSettings]. As texturas de cada grupo entram em Old().
     // Sem ScreenPercentage: no Batman, até 99% já apaga quase toda a cena.
@@ -75,6 +81,7 @@ static class Analysis
         ["ssr"] = "Reflections=False AllowImageReflections=False AllowImageReflectionShadowing=False",
         ["fog"] = "FogVolumes=False bAllowLightShafts=False bEnableVolumetricLighting=False",
         ["shade"] = "ShadowQuality=0 MaxShadowResolution=256 MaxWholeSceneDominantShadowResolution=512 ShadowFilterQualityBias=-1",
+        ["tex"] = "TextureResolution=0",
         ["fx"] = "ParticleLODBias=2 Distortion=False DropParticleDistortion=True DynamicDecals=False UnbatchedDecals=False bEnableRainFX=False bEnableInteractiveSmoke=False bEnableInteractivePaperDebris=False bAllowFracturedDamage=False",
         ["noshade"] = "DynamicShadows=False LightEnvironmentShadows=False bAllowWholeSceneDominantShadows=False",
         ["grass"] = "SpeedTreeLeaves=False SpeedTreeFronds=False",
@@ -107,6 +114,7 @@ static class Analysis
         ["ssr"] = "Preset=Custom ReflectionQuality=Disable",
         ["fog"] = "Preset=Custom AtmosphereQuality=Low",
         ["shade"] = "Preset=Custom ShadowQuality=Low",
+        ["tex"] = "Preset=Custom TextureQuality=Low",
         ["far"] = "Preset=Custom ModelQuality=Original",
         ["pixel"] = "Preset=Custom TextureQuality=Min FilterQuality=Min",
         ["res"] = pc.Gen >= 20 ? "DLSSQuality=UltraPerformance FSRQuality=Off" : "DLSSQuality=Off FSRQuality=Performance",

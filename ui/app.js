@@ -300,6 +300,7 @@ const SHEETS = {
   },
   shaders: g => ['Shaders', part(`<p>${newDriver(g) ? 'O driver de vídeo mudou desde a última vez, então o jogo vai recompilar os shaders ao abrir. ' : ''}O driver guarda ${gb(S.cache.bytes)} de shaders prontos, ${S.cache.unlimited ? 'sem limite de tamanho.' : 'e apaga os antigos quando enche.'}</p>`,
     '<p class="dim">Quem compila é o jogo ou o driver. Sem limite, nada precisa ser compilado de novo por falta de espaço.</p>',
+    '<p class="dim">Em jogos Unreal 4 e 5, dá para pedir que eles criem os shaders no carregamento, e não no meio da partida: Ajustes > Desempenho > Preparar shaders.</p>',
     S.gpu.name ? `<div class="row">${btn('cache', S.cache.unlimited ? 'Voltar ao limite' : 'Tirar o limite')}${S.nvidiaApp ? btn('nvidia', 'Abrir NVIDIA App', 'btn quiet') : ''}</div>` : '')],
   controle: () => {
     const p = padOn(), combo = (keys, text) => `<li><span>${keys.map(key).join('')}</span>${text}</li>`;

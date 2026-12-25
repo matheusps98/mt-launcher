@@ -34,10 +34,12 @@ static class Settings
         new("aniso", "Imagem", "Anisotrópico", "Deixa o chão e as paredes distantes nítidos. Só age em jogos DirectX 9 a 11.",
             [new("jogo", "Do jogo"), new("16", "16x", [(0x10D2BB16, 1), (0x101E61A9, 16)])]),
 
-        new("ultra", "Desempenho", "Modo ultra desempenho", "Só enquanto o jogo está aberto: energia no máximo, programas em segundo plano nos núcleos econômicos e, nos Dell G e Alienware, ventoinhas no modo mais forte.",
+        new("ultra", "Desempenho", "Modo ultra desempenho", "Só enquanto o jogo está aberto: energia no máximo, programas em segundo plano nos núcleos econômicos e, nos Dell G e Alienware, ventoinhas no modo mais forte. Com pouca memória livre, os outros programas devolvem a que não estão usando.",
             [new("on", "Ligado"), new("off", "Desligado")]),
         new("ram", "Desempenho", "Pré-carga na RAM", "Lê parte do jogo do HD para a memória antes de abrir. Não é usada quando o jogo está no SSD.",
             [new("0", "Não"), new("2", "2 GB"), new("4", "4 GB"), new("8", "8 GB")]),
+        new("shaders", "Desempenho", "Preparar shaders", "Em jogos Unreal 4 e 5, cria os shaders no carregamento e guarda os já usados, para travar menos durante a partida. Gasta mais memória e o carregamento demora mais.",
+            [new("off", "Não"), new("on", "Antes de jogar")]),
         new("gpu", "Desempenho", "Placa de vídeo", "Em notebook, evita que o jogo abra no vídeo integrado.",
             [new("auto", "Windows decide"), new("nvidia", "Sempre a dedicada")]),
         new("power", "Desempenho", "Energia da placa", "", [new("jogo", "Padrão"), new("max", "Máxima", [(0x1057EB71, 1)])]),

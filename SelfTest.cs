@@ -12,7 +12,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); Upgrade(); Machine(); Admin(); }
+        try { Profiles(); Copy(tmp); Scan(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -283,6 +283,12 @@ static class SelfTest
             Is(on.Contains("r.MotionBlurQuality=0") && !on.Contains("r.MotionBlurQuality=4") && on.Split("[SystemSettings]").Length == 2 && on.Contains("Paths=") && back, "Unreal 4: grava na seção certa e volta igual, " + text.Length + " letras");
         }
 
+        File.WriteAllText(Path.Combine(config, "Engine.ini"), "[Core.System]\r\nPaths=a\r\n");
+        Tuner.Apply(u4.At!, kept, [], Analysis.Shaders);
+        Is(Tuner.Read(u4.At!.File) is var warm && warm.IndexOf("r.CreateShadersOnLoad=1") > warm.IndexOf("[SystemSettings]") && warm.Contains("[SystemSettings]"), "Unreal 4: pede os shaders no carregamento");
+        Tuner.Restore(u4.At!, kept, Analysis.Shaders.Keys);
+        Is(File.ReadAllText(u4.At!.File) == "[Core.System]\r\nPaths=a\r\n", "Unreal 4: os shaders voltam a ser como o jogo quer");
+
         // Cities: Skylines II: cada grupo é um bloco com o nome no fim
         var exeC = Fake(@"cs2\Cities2.exe");
         Directory.CreateDirectory(Path.Combine(root, "cs2", "Cities2_Data"));
@@ -308,6 +314,14 @@ static class SelfTest
         static Display.Mode M(int w, int h, int hz, int bits = 32) => new() { Width = w, Height = h, Hz = hz, Bits = bits };
         Display.Mode[] modes = [M(640, 480, 60), M(1280, 720, 60), M(1280, 720, 120), M(1366, 768, 60), M(1600, 900, 120), M(1024, 768, 60), M(1920, 1080, 120)];
         Is(Display.Pick(M(1920, 1080, 120), modes) is { Width: 1280, Height: 720, Hz: 120 } && Display.Pick(M(1366, 768, 60), modes) is null && Display.Pick(M(1920, 1200, 60), modes) is null, "tela: perto de 720 linhas, no mesmo formato");
+    }
+
+    /// O caso mais comum: jogo sem nenhum corte e sem nível.
+    static void NothingToChange()
+    {
+        var lib = (Library)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Library)); // sem ler nem gravar a biblioteca de verdade
+        typeof(Library).GetField("C")!.SetValue(lib, new Config());
+        Is(lib.Quality(new(), Settings.Defaults()[0], @"C:\nenhum-jogo\jogo.exe", (_, _, _, _) => { }) is (false, { Length: 0 }), "jogo sem cortes abre como está");
     }
 
     static void Upgrade()
@@ -348,6 +362,11 @@ static class SelfTest
             var slow = Ultra.IsSlow(other);
             Ultra.RestoreOthers();
             Is(count > 0 && slow && !Ultra.IsSlow(other), $"modo econômico liga e desliga em {count} programas");
+            other.Refresh();
+            var used = other.WorkingSet64;
+            var freed = Ultra.FreeMemory(@"C:\nenhum-jogo");
+            other.Refresh();
+            Is(!other.HasExited && other.WorkingSet64 < used, $"programas parados devolvem memória sem fechar: {freed / (1 << 20)} MB");
         }
         finally { Ultra.RestoreOthers(); other.Kill(); }
 

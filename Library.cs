@@ -104,7 +104,7 @@ class Library
 
     public static bool OnSystemDrive(string path) => Path.GetPathRoot(path)!.Equals(Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
 
-    public static long ShaderCache() => new[] { @"NVIDIA\DXCache", @"NVIDIA\GLCache", "D3DSCache" }.Select(Local).Where(Directory.Exists)
+    public static long ShaderCache() => new[] { @"NVIDIA\DXCache", @"NVIDIA\GLCache", @"AMD\DxCache", @"..\LocalLow\Intel\ShaderCache", "D3DSCache" }.Select(Local).Where(Directory.Exists)
         .Sum(d => new DirectoryInfo(d).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true }).Sum(f => f.Length));
 
     const uint CacheSize = 0x00AC8497, CacheOn = 0x00198FFF;
@@ -307,10 +307,13 @@ class Library
 
     string[] CutsOf(Game g) => ProfileOf(g).Id == "puro" ? [] : [.. g.Cuts];
 
+    /// Quantos dos cortes em uso o jogador escolheu; o nível Mínimo pode ter posto mais um.
+    int Chosen(Game g, string[] cuts) => cuts.Intersect(CutsOf(g)).Count();
+
     /// Devolve os ajustes originais dos jogos em que nada mais mexe neles. Com o HD desconectado, fica para quando o jogo abrir.
     public void SettleQuality()
     {
-        foreach (var g in C.Games.Where(g => Tuned(g) && Settings.Get(ProfileOf(g), "tune") == "0" && CutsOf(g).Length == 0).ToList())
+        foreach (var g in C.Games.Where(g => Tuned(g) && Settings.Get(ProfileOf(g), "tune") == "0" && Settings.Get(ProfileOf(g), "shaders") != "on" && CutsOf(g).Length == 0).ToList())
             try { RestoreQuality(g); } catch (Exception e) when (Unreachable(e)) { }
     }
 
@@ -330,18 +333,19 @@ class Library
     }
 
     /// Deixa o jogo no nível certo para este computador e tira o que o jogador escolheu. Level diz se o launcher escolheu o nível.
-    (bool Level, string[] Cuts) Quality(Game g, Profile p, string exe, Report report)
+    public (bool Level, string[] Cuts) Quality(Game g, Profile p, string exe, Report report)
     {
         var goal = int.Parse(Settings.Get(p, "tune"));
         try
         {
             var recipe = goal == 0 ? null : Tuner.For(exe);
             var cuts = CutsOf(g);
-            if (recipe is null && cuts.Length == 0)
+            var shaders = Settings.Get(p, "shaders") == "on";
+            if (recipe is null && cuts.Length == 0 && !shaders)
             {
                 if (goal == 0) report("quality", RestoreQuality(g) ? "ok" : "skip", "Ajustes do próprio jogo");
                 else report("quality", "skip", "Este jogo ainda não tem ajuste automático");
-                return default;
+                return (false, []);
             }
             Dictionary<string, string> values = [];
             List<string> done = [];
@@ -350,15 +354,25 @@ class Library
                 if (g.Tune?.Goal != goal || g.Tune.Pc != Pc.ToString()) g.Tune = new() { Goal = goal, Level = Tuner.Start(Pc, goal), Pc = Pc.ToString() };
                 values = Tuner.Values(recipe, g.Tune, Pc);
                 done.Add($"nível {g.Tune.Name}, mirando {goal} FPS");
+                if (g.Tune.Level == 0 && !recipe.Scales && !cuts.Contains(Analysis.Screen))
+                {
+                    cuts = [.. cuts, Analysis.Screen];
+                    done.Add("tela em baixa resolução");
+                }
             }
-            if (cuts.Length > 0)
+            if (cuts.Length > 0 || shaders)
             {
                 report("quality", "run", "Vendo o que este jogo permite");
                 var found = Analysis.Look(RootOf(g), exe, Pc);
-                if (found.At is null && cuts.Any(c => c != Analysis.Screen) && found.Why == Analysis.Later) throw new FileNotFoundException();
+                if (found.At is null && (shaders || cuts.Any(c => c != Analysis.Screen)) && found.Why == Analysis.Later) throw new FileNotFoundException();
                 cuts = [.. cuts.Where(found.Cuts.ContainsKey)];
                 foreach (var (key, value) in cuts.SelectMany(c => found.Cuts[c])) values[key] = value; // o corte ganha do nível
-                done.Add(cuts.Length == 1 ? "1 corte ligado" : $"{cuts.Length} cortes ligados");
+                if (Chosen(g, cuts) is > 0 and var n) done.Add(n == 1 ? "1 corte ligado" : $"{n} cortes ligados");
+                if (shaders && found.At is { Form: Layout.Unreal })
+                {
+                    foreach (var (key, value) in Analysis.Shaders) values[key] = value;
+                    done.Add("shaders criados no carregamento");
+                }
             }
             if (values.Count == 0) RestoreQuality(g); // sobrou no máximo a resolução da tela
             else
@@ -370,6 +384,7 @@ class Library
                 g.Wrote = [.. values.Keys];
             }
             Save();
+            if (done.Count == 0) { report("quality", "ok", "Ajustes do próprio jogo"); return (false, []); }
             var text = string.Join(", ", done);
             report("quality", "ok", char.ToUpper(text[0]) + text[1..]);
             return (recipe != null, cuts);
@@ -480,7 +495,7 @@ class Library
             g.LastDriver = DriverVersion;
             Save();
             var limit = int.Parse(Settings.Get(p, "fps"));
-            var label = p.Name + (limit == 0 ? "" : $", até {limit} FPS") + (tuned ? $", nível {g.Tune!.Name}" : "") + (cuts.Length == 0 ? "" : cuts.Length == 1 ? ", 1 corte" : $", {cuts.Length} cortes");
+            var label = p.Name + (limit == 0 ? "" : $", até {limit} FPS") + (tuned ? $", nível {g.Tune!.Name}" : "") + (Chosen(g, cuts) is > 0 and var n ? n == 1 ? ", 1 corte" : $", {n} cortes" : "");
             match = (g.Id, new(label), tuned ? g.Tune : null, Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit));
             await Follow(open, match.Value.Log, p, report);
         }
@@ -514,6 +529,7 @@ class Library
             Admin.Send("ultra on");
             if (admin && await Admin.Until(s => s.Ultra, 4000)) done.Add("ventoinhas no modo mais forte");
             if (await Task.Run(() => Ultra.SlowOthers(RootOf(g), Path.GetFileNameWithoutExtension(exe))) is > 0 and var n) done.Add($"{n} programas em modo econômico");
+            if (Ultra.LowMemory && await Task.Run(() => Ultra.FreeMemory(RootOf(g))) is var freed and > 300L << 20) done.Add($"{freed / (double)(1L << 30):0.0} GB de memória liberados");
         }
         if (Ultra.OnBattery) missing.Add("o notebook está na bateria, ligue na tomada para ter o desempenho máximo");
         var text = string.Join(", ", done.Concat(missing));

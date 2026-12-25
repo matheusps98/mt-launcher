@@ -19,7 +19,8 @@ class Tune
 record Pc(double Vram, int Gen);
 
 /// Onde um jogo guarda a qualidade, a partir da pasta do .exe, e o que gravar: (nível, nível das texturas, computador, FPS desejado).
-record Recipe(string File, string Section, Func<int, int, Pc, int, string> Values)
+/// Scales: o próprio jogo sabe desenhar a cena em resolução menor. Sem isso, o nível Mínimo baixa a resolução da tela.
+record Recipe(string File, string Section, Func<int, int, Pc, int, string> Values, bool Scales = true)
 {
     public Spot At(string exe) => new(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe)!, File)), Section);
 }
@@ -45,7 +46,7 @@ static class Tuner
             int[] step = [0, 0, 1, 2, 2];
             return $"TextureResolution={step[tex]} ShadowQuality={step[l]} LevelOfDetail={step[l]} Antialiasing={(l > 0 ? 1 : 0)} MotionBlur={l > 0}"
                 + $" bEnableRainFX={l > 3} bEnableVolumetricLighting={l > 3} bEnableInteractiveSmoke=False bEnableInteractivePaperDebris=False MaxFPS={goal}.000000";
-        }),
+        }, Scales: false),
     };
 
     public static Recipe? For(string exe) => Known.GetValueOrDefault(Path.GetFileName(exe));

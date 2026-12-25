@@ -15,6 +15,8 @@ static class Ultra
     [DllImport("kernel32.dll")] static extern bool GetProcessInformation(IntPtr process, int kind, ref Throttle value, int size);
     const int PowerThrottling = 4;
 
+    [DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr process);
+
     static readonly List<Process> slowed = [];
 
     // Em notebooks o powercfg /list esconde este plano enquanto não está ativo, por isso a checagem é no registro.
@@ -56,6 +58,26 @@ static class Ultra
             finally { if (!keep) p.Dispose(); }
         }
         return slowed.Count;
+    }
+
+    /// Jogo pesado passa de 8 GB. Com mais que isso livre, não vale mexer nos outros programas.
+    public static bool LowMemory => new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory < 8UL << 30;
+
+    /// Os programas do usuário devolvem a memória que não estão usando; o que precisarem de volta, o Windows traz do disco.
+    /// Não fecha nada. Devolve quantos bytes ficaram livres.
+    public static long FreeMemory(string gameRoot)
+    {
+        var info = new Microsoft.VisualBasic.Devices.ComputerInfo();
+        var before = (long)info.AvailablePhysicalMemory;
+        using var me = Process.GetCurrentProcess();
+        foreach (var p in Process.GetProcesses())
+            using (p)
+                try
+                {
+                    if (p.SessionId == me.SessionId && p.Id != me.Id && !Keep.IsMatch(p.ProcessName) && p.MainModule?.FileName is { } file && !file.StartsWith(gameRoot, StringComparison.OrdinalIgnoreCase)) EmptyWorkingSet(p.Handle);
+                }
+                catch (Exception e) when (e is Win32Exception or InvalidOperationException) { } // protegido ou já fechado
+        return (long)info.AvailablePhysicalMemory - before;
     }
 
     public static void RestoreOthers()

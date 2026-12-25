@@ -2,7 +2,8 @@
 // Análise do jogo: o motor, o que dá para tirar dele e quanto a imagem perde.
 const found = {}; // o que o programa descobriu, por jogo
 const TIERS = [, ['Quase não muda a imagem', 'Pode ligar sem medo.'], ['Muda um pouco', 'Dá para notar se você parar para olhar.'], ['Muda muito', 'Para o jogo rodar onde não rodaria.']];
-const PRESETS = [['nada', 'Nada', () => false], ['leve', 'Sem perder imagem', c => c.cost === 1], ['fraco', 'PC fraco', c => c.cost <= 2], ['massa', 'Massa de modelar', c => c.id !== 'screen']];
+// Em vídeo integrado, a resolução rende mais que todos os outros cortes juntos. Por isso os dois últimos baixam a da tela.
+const PRESETS = [['nada', 'Nada', () => false], ['leve', 'Sem perder imagem', c => c.cost === 1], ['fraco', 'PC fraco', c => c.cost <= 2 || c.id === 'screen'], ['massa', 'Massa de modelar', () => true]];
 const some = (g, pick) => S.cuts.filter(c => found[g.id]?.cuts?.includes(c.id) && pick(c)).map(c => c.id);
 
 async function look(g) {
@@ -20,7 +21,7 @@ function analysisSheet(g) {
   if (!f) return ['Análise', part(`<p>Olhando a pasta de ${esc(g.name)}.</p><p class="dim">Num HD externo isso pode levar alguns segundos.</p>`, go)];
   const can = S.cuts.filter(c => f.cuts.includes(c.id)), cant = S.cuts.filter(c => !f.cuts.includes(c.id)), on = can.filter(c => g.cuts.includes(c.id));
   const strong = f.vram >= 3, tip = strong ? 'leve' : 'fraco', same = pick => { const want = some(g, pick); return want.length === on.length && want.every(id => g.cuts.includes(id)); };
-  const presets = PRESETS.filter(([id, , pick]) => id === 'nada' || some(g, pick).length).map(([id, name]) => ({ v: id, label: name + (id === tip ? ' (sugerido)' : '') }));
+  const presets = PRESETS.filter(([id, , pick], i) => id === 'nada' || some(g, pick).length && (id !== 'massa' || some(g, pick).join() !== some(g, PRESETS[i - 1][2]).join())).map(([id, name]) => ({ v: id, label: name + (id === tip ? ' (sugerido)' : '') }));
   const tier = cost => {
     const list = can.filter(c => c.cost === cost);
     return list.length ? part(`<div><div class="name">${TIERS[cost][0]}</div><p class="dim">${TIERS[cost][1]}</p></div>`,
