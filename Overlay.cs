@@ -252,6 +252,39 @@ static class Turn
     }
 }
 
+/// Recado da bateria do controle por cima do jogo. Some sozinho.
+class Note : Layer
+{
+    readonly System.Windows.Forms.Timer gone = new() { Interval = 7000 };
+    public Note() => gone.Tick += (_, _) => { gone.Stop(); Hide(); };
+
+    public void Say(string text, IntPtr over)
+    {
+        if (!Visible) Show();
+        var screen = ScreenOf(over != 0 ? over : Handle);
+        var k = screen.Height / 1080f;
+        using var font = new Font("Bahnschrift SemiBold", 21 * k, GraphicsUnit.Pixel);
+        using var probe = Graphics.FromHwnd(0);
+        var size = new Size((int)(probe.MeasureString(text, font).Width + 112 * k), (int)(60 * k));
+        using var b = new Bitmap(size.Width, size.Height);
+        using (var g = Graphics.FromImage(b))
+        {
+            Panel(g, size, 12 * k, k);
+            using var line = new Pen(Warm, 2.5f * k);
+            using var fill = new SolidBrush(Warm);
+            float x = 32 * k, y = size.Height / 2f - 9 * k; // pilha quase vazia
+            g.DrawRectangle(line, x, y, 32 * k, 18 * k);
+            g.FillRectangle(fill, x + 34 * k, y + 5 * k, 4 * k, 8 * k);
+            g.FillRectangle(fill, x + 4 * k, y + 4 * k, 6 * k, 10 * k);
+            using var ice = new SolidBrush(Ice);
+            g.DrawString(text, font, ice, x + 48 * k, (size.Height - font.GetHeight(g)) / 2);
+        }
+        Place(b, new(screen.Left + (screen.Width - size.Width) / 2, screen.Bottom - size.Height - (int)(180 * k)), false); // acima do aviso de segurar o botão Xbox
+        gone.Stop();
+        gone.Start();
+    }
+}
+
 class HoldRing : Layer
 {
     public void Update(int pct, string text, IntPtr over)

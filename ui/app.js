@@ -15,7 +15,8 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'step') return onStep(data);
   if (data.ev === 'drives') return S && !S.job.kind && refresh();
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); select(r.id); toast(`Finalizando ${r.name}`, true); } return; }
-  if (data.ev === 'pad') { if (S) { S.pad.on = data.on; draw(); } return; }
+  if (data.ev === 'pad') { if (S) { S.pad.on = data.on; S.pad.charge = data.charge; draw(); } return; }
+  if (data.ev === 'charge') { if (S) { S.pad.charge = data.charge; draw(); if (low() && !S.job.live) toast(`A bateria do controle está ${data.charge ? 'baixa' : 'acabando'}. Troque as pilhas ou ligue o cabo.`); } return; }
   if (data.ev === 'update') { getting = data.pct; return drawNews(); }
   if (data.ev === 'vet') { vetted = data; return drawVet(); }
   if (data.ev === 'big') { if (S) { S.big = data.on; draw(); } return; }
@@ -115,6 +116,8 @@ const icon = g => want(g, 'icon', () => call('icon', { game: g.id }));
 
 // ---- controle: cada botão desenhado como no Xbox One S, e aceso enquanto está apertado ----
 const pad = () => navigator.getGamepads().find(p => p?.connected);
+const low = () => S.pad.charge === 0 || S.pad.charge === 1;
+const padText = () => !padOn() ? 'Desligado' : ['Bateria no fim', 'Bateria baixa', 'Bateria média', 'Bateria cheia', 'Por cabo'][S.pad.charge] ?? 'Conectado';
 const padOn = () => S?.pad.on || !!pad(); // o navegador só mostra o controle depois do primeiro botão
 const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Exibir', 'Menu', 'Analógico esquerdo', 'Analógico direito', 'Cima', 'Baixo', 'Esquerda', 'Direita', 'Xbox'];
 const XMARK = '<path class="x" d="M7.6 7.9c2.6 1.3 6.6 5.6 8.4 9M16.4 7.9c-2.6 1.3-6.6 5.6-8.4 9"/>';
@@ -195,7 +198,7 @@ function tags(g) {
     ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
     ['arquivos', 'Este jogo', copying(g) ? copied(g) : g.stuck ? 'Sem resposta' : !g.found ? 'Não achei' : g.ssd === 'pronta' ? 'No SSD' : g.drive, !g.found],
     ['shaders', 'Shaders', newDriver(g) ? 'Recompilar' : gb(S.cache.bytes), newDriver(g)],
-    ['controle', 'Controle', padOn() ? 'Conectado' : 'Desligado'],
+    ['controle', 'Controle', padText(), padOn() && low()],
   ];
 }
 
@@ -325,7 +328,7 @@ const SHEETS = {
     S.gpu.name ? `<div class="row">${btn('cache', S.cache.unlimited ? 'Voltar ao limite' : 'Tirar o limite')}${S.nvidiaApp ? btn('nvidia', 'Abrir NVIDIA App', 'btn quiet') : ''}</div>` : '')],
   controle: () => {
     const p = padOn(), combo = (keys, text) => `<li><span>${keys.map(key).join('')}</span>${text}</li>`;
-    return ['Controle', part(PADSVG, `<div class="row"><p>${p ? 'Aperte os botões: o desenho acompanha.' : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'} <b id="lastKey" aria-live="polite"></b></p>${p ? btn('rumble', 'Testar vibração') : ''}</div>`)
+    return ['Controle', part(PADSVG, `<div class="row"><p>${p ? `${padText()}. Aperte os botões: o desenho acompanha.` : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'} <b id="lastKey" aria-live="polite"></b></p>${p ? btn('rumble', 'Testar vibração') : ''}</div>`)
       + part('<div class="name">Segurar o botão Xbox</div><p class="dim">De dentro de qualquer programa, fecha o jogo aberto e traz o launcher. O controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando.</p>',
         seg('segurar', [{ v: '3000', label: '3 segundos' }, { v: '5000', label: '5 segundos' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
       + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16, 9], 'Alternar entre o jogo e o launcher')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>

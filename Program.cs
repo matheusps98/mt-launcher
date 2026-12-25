@@ -74,9 +74,11 @@ class Main : Form
 
     const int PadMessage = 0x8001;
     bool padOn;
+    int charge = -1;
     long leftAt;
     readonly ManualResetEvent closing = new(false);
     readonly HoldRing ring = new();
+    readonly Note note = new();
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr what, IntPtr value);
 
     /// Fala com o launcher que já está aberto.
@@ -100,7 +102,11 @@ class Main : Form
                 break;
             case Shortcut.Stats: lib.Stats?.Flip(); break;
             // o navegador só mostra um controle à página depois do primeiro botão
-            case Shortcut.Found: Post(new { ev = "pad", on = padOn = value == 1 }); break;
+            case Shortcut.Found: Post(new { ev = "pad", on = padOn = value == 1, charge = charge = -1 }); break;
+            case Shortcut.Charge:
+                Post(new { ev = "charge", charge = charge = value });
+                if (jobLive && value is 0 or 1) note.Say(value == 0 ? "A bateria do controle está acabando" : "A bateria do controle está baixa", lib.GameWindow);
+                break;
             case Shortcut.VolumeUp or Shortcut.VolumeDown or Shortcut.Mute: Pad.Volume(does); break;
             case Shortcut.Home:
                 Front();
@@ -426,7 +432,7 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
+            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }

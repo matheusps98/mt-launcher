@@ -173,6 +173,9 @@ static class SelfTest
         Is(Play((y, 500), (y | guide, 5500)).Count == 0, "botão do jogo apertado antes não vira atalho");
         Is(Play((menu, 60), (menu | guide, 5500)) is [(Shortcut.Menu, 0)], "Menu e Xbox juntos valem mesmo se o Menu chegar primeiro");
         Is(Play((guide, 100), (guide | up, 700)).Count(x => x.Does == Shortcut.VolumeUp) is >= 3 and <= 5, "volume repete enquanto segura");
+
+        var power = new ChargeWatch();
+        Is(string.Join(" ", new[] { 0, 3, 3, 2, 1, 1, 1, 0, 1, 0, 0, 4 }.Where(power.News)) == "3 2 1 0 4", "bateria: conta só o que mudou, e carga baixa na segunda leitura");
     }
 
     /// O jogo fecha entre uma leitura e outra, e a janela guardada deixa de existir.
@@ -184,6 +187,8 @@ static class SelfTest
         try
         {
             using var ring = new HoldRing();
+            using var note = new Note();
+            note.Say("A bateria do controle está baixa", 0);
             ring.Update(50, "teste", gone);
             using var stats = new Overlay("linha", "tc", () => null, () => gone);
             stats.Flip();

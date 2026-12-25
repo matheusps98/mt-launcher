@@ -2,8 +2,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
-/// O que o controle pede ao launcher com qualquer programa na frente. Hold leva o quanto já segurou, de 0 a 100.
-enum Shortcut { None, Show, Home, Hold, Menu, Stats, VolumeUp, VolumeDown, Mute, Found }
+/// O que o controle pede ao launcher com qualquer programa na frente. Hold leva o quanto já segurou, de 0 a 100, e Charge, a carga da bateria.
+enum Shortcut { None, Show, Home, Hold, Menu, Stats, VolumeUp, VolumeDown, Mute, Found, Charge }
 
 /// Transforma o estado dos botões em atalhos: Xbox segurado, ou Xbox junto com outro botão.
 class GuideWatch
@@ -46,6 +46,21 @@ class GuideWatch
     (Shortcut, int) Ring(int pct) => pct == shown ? default : (Shortcut.Hold, shown = pct);
 }
 
+/// Decide quando vale contar a carga. Ao ligar, um controle pode dizer "vazia" por um instante: carga baixa só vale na segunda leitura seguida.
+class ChargeWatch
+{
+    int before = -1, said = -1;
+
+    public bool News(int charge)
+    {
+        var sure = charge is not (0 or 1) || charge == before;
+        before = charge;
+        if (charge == said || !sure) return false;
+        said = charge;
+        return true;
+    }
+}
+
 static class Pad
 {
     [StructLayout(LayoutKind.Sequential)] struct State { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; public uint Reserved; }
@@ -53,15 +68,22 @@ static class Pad
     // A função documentada esconde o botão Xbox; esta é a mesma que os navegadores usam.
     [DllImport("xinput1_4.dll", EntryPoint = "#100"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int GetState(int index, out State state);
     [DllImport("xinput1_4.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int XInputSetState(int index, ref Motors motors);
+    [StructLayout(LayoutKind.Sequential)] struct Power { public byte Type, Level; }
+    [DllImport("xinput1_4.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int XInputGetBatteryInformation(int index, byte device, out Power power);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
 
     public static volatile int HoldMs = 5000;
+
+    const int ChargeEvery = 30000;
+    /// 0 acabando, 1 baixa, 2 média, 3 cheia, 4 ligado por cabo, -1 não informa. O Windows não dá a porcentagem.
+    static int Charge(int index) => XInputGetBatteryInformation(index, 0, out var p) != 0 ? -1 : p.Type switch { 1 => 4, 2 or 3 => p.Level, _ => -1 };
 
     /// Fica lendo os controles até stop ser sinalizado. Sem controle ligado, só procura a cada 2 s.
     public static void Listen(WaitHandle stop, Action<Shortcut, int> act)
     {
         var watch = new GuideWatch?[4];
-        long scan = 0;
+        var power = new ChargeWatch();
+        long scan = 0, ask = 0;
         var found = false;
         do
         {
@@ -77,7 +99,11 @@ static class Pad
                 if (does == Shortcut.Home) Buzz(i); // avisa que já pode soltar: perto de 6 s o controle se desliga
                 act(does, value);
             }
-            if (found != watch.Any(w => w != null)) act(Shortcut.Found, (found = !found) ? 1 : 0);
+            if (found != watch.Any(w => w != null)) { act(Shortcut.Found, (found = !found) ? 1 : 0); (power, ask) = (new(), now); }
+            if (!found || now < ask) continue;
+            ask = now + ChargeEvery;
+            var charge = Enumerable.Range(0, 4).Where(i => watch[i] != null).Select(Charge).Where(c => c >= 0).DefaultIfEmpty(-1).Min(); // com dois controles, vale o mais fraco
+            if (power.News(charge)) act(Shortcut.Charge, charge);
         } while (!stop.WaitOne(watch.Any(w => w != null) ? 30 : 500));
     }
 
