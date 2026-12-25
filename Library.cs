@@ -188,6 +188,7 @@ class Library
         Forget(g);
         Art.Forget(g.Id);
         History.Forget(g.Id);
+        Reads.Forget(g);
         C.Games.Remove(g);
         Save();
     }
@@ -423,29 +424,7 @@ class Library
         Save();
     }
 
-    /// Lê arquivos para o cache do Windows: executáveis, depois os de 1 MB ou mais do menor para o maior.
-    /// Os miúdos ficam por último: medido num HD USB, saem a 4 MB/s contra 116 MB/s dos grandes.
-    public static long Preload(string root, long budget, Action<long, long, double> progress, CancellationToken ct)
-    {
-        var files = new DirectoryInfo(root).EnumerateFiles("*", Every)
-            .OrderBy(f => f.Extension.ToLowerInvariant() is ".exe" or ".dll" ? 0 : f.Length >= 1 << 20 ? 1 : 2).ThenBy(f => f.Length).ToList();
-        budget = Math.Min(budget, files.Sum(f => f.Length));
-        long done = 0;
-        var clock = Stopwatch.StartNew();
-        var buffer = new byte[1 << 20];
-        foreach (var f in files)
-        {
-            using var s = f.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            for (int n; (n = s.Read(buffer)) > 0;)
-            {
-                if (ct.IsCancellationRequested || done >= budget) return done;
-                progress(done += n, budget, done / clock.Elapsed.TotalSeconds);
-            }
-        }
-        return done;
-    }
-
-    public async Task Play(Game g, Report report, CancellationToken skipPreload)
+    public async Task Play(Game g, Report report)
     {
         var p = ProfileOf(g);
         var exe = ExePath(g);
@@ -468,24 +447,22 @@ class Library
             : g.LastDriver == DriverVersion ? "Cache aproveitado, driver igual ao da última vez"
             : $"O driver mudou de {g.LastDriver} para {DriverVersion}: o jogo vai recompilar shaders");
 
+        var closed = new CancellationTokenSource();
         try
         {
             await Boost(g, p, exe, report);
-            long gb = long.Parse(Settings.Get(p, "ram"));
-            if (gb == 0) report("ram", "skip", "Desligada neste perfil");
+            // Além de metade da RAM livre, o próprio jogo expulsaria o que foi lido.
+            var budget = Math.Min(long.Parse(Settings.Get(p, "ram")) * GB, (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory / 2);
+            var ahead = budget > 0 && !OnSystemDrive(exe) && Reads.Works(g.Root);
+            if (budget == 0) report("ram", "skip", "Desligada neste perfil");
             else if (OnSystemDrive(exe)) report("ram", "skip", "Desnecessária, o jogo está no SSD");
-            else
-            {
-                // Além de metade da RAM livre, o próprio jogo expulsaria o que foi lido.
-                var budget = Math.Min(gb * GB, (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory / 2);
-                report("ram", "run", "Listando os arquivos no HD", 0);
-                var read = await Task.Run(() => Preload(g.Root, budget, (d, t, bps) => report("ram", "run", $"{Gb(d)} de {Gb(t)}, {bps / (1 << 20):0} MB/s", (double)d / t), skipPreload));
-                report("ram", "ok", $"{Gb(read)} do jogo já na memória");
-            }
+            else if (!ahead) report("ram", "skip", "Este Windows ou este disco não anota o que o jogo lê");
+            else report("ram", "ok", Reads.Of(g).Length is > 0 and var count ? $"Lendo {count} arquivos na frente do jogo" : "Nesta vez o launcher anota o que o jogo lê; na próxima, lê na frente dele");
 
             report("start", "run", "Abrindo o jogo");
             if (cuts.Contains(Analysis.Screen)) Display.Lower();
             open = new(RootOf(g), exe);
+            if (ahead) Reads.Run(g, budget, DateTime.UtcNow, closed.Token);
             try
             {
                 using var first = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
@@ -499,7 +476,7 @@ class Library
             match = (g.Id, new(label), tuned ? g.Tune : null, Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit));
             await Follow(open, match.Value.Log, p, report);
         }
-        finally { open = null; GameWindow = 0; EndSession(); }
+        finally { closed.Cancel(); open = null; GameWindow = 0; EndSession(); }
     }
 
     /// Deixa o Windows por conta do jogo. EndSession desfaz tudo o que for ligado aqui.

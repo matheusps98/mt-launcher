@@ -181,11 +181,11 @@ function tags(g) {
 }
 
 // etapas do preparo e até onde cada uma devolve a cor à arte
-const STEPS = [['files', 'Arquivos', .05], ['quality', 'Qualidade', .08], ['driver', 'Placa de vídeo', .12], ['shaders', 'Shaders', .16], ['system', 'Sistema', .24], ['ram', 'Memória', .92], ['start', 'Jogo', 1]];
+const STEPS = [['files', 'Arquivos', .05], ['quality', 'Qualidade', .08], ['driver', 'Placa de vídeo', .12], ['shaders', 'Shaders', .16], ['system', 'Sistema', .6], ['ram', 'Memória', .7], ['start', 'Jogo', 1]];
 function preparing(g) {
   const l = live[g.id] ?? {};
   return `<ol class="steps">${STEPS.map(([id, name]) => `<li ${l[id] ? `data-state="${l[id].state}"` : ''}><b>${name}</b><span data-live="${id}">${esc(l[id]?.text ?? '')}</span></li>`).join('')}</ol>
-  <div class="launch">${l.ram?.state === 'run' ? btn('cancel', 'Pular e abrir', 'play') : btn('', l.start?.state === 'live' ? 'Jogando' : 'Preparando', 'play', 'disabled')}</div>`;
+  <div class="launch">${btn('', l.start?.state === 'live' ? 'Jogando' : 'Preparando', 'play', 'disabled')}</div>`;
 }
 function painted(g) {
   let from = 0;

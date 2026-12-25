@@ -13,7 +13,7 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 - **Perfis:** Mais FPS, Equilibrado, Mais qualidade e Sem otimização, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
 - **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War e Batman: Arkham Knight.
 - **Análise e cortes para PC fraco:** antes da primeira partida, o launcher olha o jogo e mostra o que dá para tirar da imagem, da profundidade de campo aos personagens de massinha.
-- **Pré-carga:** lê parte do jogo do HD para a memória antes de abrir.
+- **Pré-carga:** aprende quais arquivos o jogo usa para abrir e, da segunda vez em diante, lê esses arquivos do HD na frente dele, sem fazer você esperar. Num HD USB, o God of War chegou ao menu em 70 s em vez de 123 s; o Batman, que quase não depende do disco, ganhou no máximo 4 s.
 - **Shaders:** avisa quando um driver novo vai forçar a recompilação, pode tirar o limite do cache do driver e, em jogos Unreal 4 e 5, pede que os shaders sejam criados no carregamento.
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico, memória devolvida por eles quando sobra pouca e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
 - **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde.

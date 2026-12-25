@@ -53,7 +53,16 @@ static class SelfTest
         try { Library.CopyNewer(hd, ssd, (_, _, _) => { }, stop.Token); } catch (OperationCanceledException) { cancelled = true; }
         Is(cancelled && !Directory.EnumerateFiles(ssd, "*.launcher-part", SearchOption.AllDirectories).Any(), "cancelar não deixa arquivo pela metade");
 
-        Is(Library.Preload(hd, 5, (_, _, _) => { }, default) >= 5 && Library.Preload(hd, 5, (_, _, _) => { }, stop.Token) == 0, "pré-carga respeita o limite e o pular");
+        var opened = DateTime.UtcNow;
+        File.SetLastAccessTimeUtc(Path.Combine(hd, "a.bin"), opened.AddMinutes(-5));
+        File.SetLastAccessTimeUtc(Path.Combine(hd, "b.bin"), opened.AddSeconds(9));
+        File.SetLastAccessTimeUtc(Path.Combine(hd, "saves", "s.sav"), opened.AddSeconds(5));
+        Is(Reads.Since(hd, opened, []).SequenceEqual([@"saves\s.sav", "b.bin"]), "aprende só o que o jogo leu, na ordem");
+        var mine = Reads.Ahead(hd, ["a.bin", "sumiu.bin", "b.bin"], 99, opened, default);
+        File.SetLastAccessTimeUtc(Path.Combine(hd, "a.bin"), opened.AddSeconds(1));
+        mine["a.bin"] = opened.AddSeconds(2);
+        Is(mine.Keys.SequenceEqual(["a.bin"]) && !Reads.Since(hd, opened, mine).Contains("a.bin"), "arquivo que só o launcher leu sai da lista");
+        Is(Reads.Ahead(hd, ["a.bin"], 99, opened.AddDays(1), stop.Token) is { Count: 1 } && Reads.Ahead(hd, ["a.bin", "b.bin"], 1, opened.AddDays(1), default).Count == 1, "a leitura para no limite e quando o jogo fecha");
     }
 
     static void Scan(string tmp)

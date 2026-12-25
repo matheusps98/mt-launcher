@@ -273,13 +273,13 @@ class Main : Form
             case "toSsd": return await Run("copy", G(), ct => lib.CopyToSsd(G(), Copying, ct));
             case "dropSsd": return await Run("copy", G(), ct => lib.DropSsd(G(), Copying, ct));
             case "play":
-                return await Run("play", G(), async ct =>
+                return await Run("play", G(), async _ =>
                 {
                     await lib.Play(G(), (step, state, text, pct) =>
                     {
                         Report(step, state, text, pct);
                         if (state == "live") { jobLive = true; BeginInvoke(() => Playing(true)); }
-                    }, ct);
+                    });
                     Playing(false);
                 });
             case "cancel": job?.Cancel(); return null;
