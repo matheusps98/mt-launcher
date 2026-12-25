@@ -52,7 +52,7 @@ static class Settings
         new("plan", "Desempenho", "Plano de energia", "Vale só enquanto o jogo está aberto. No automático, o modo ultra usa o máximo do Windows.",
             [new("", "Automático"), .. PowerPlans()]),
 
-        new("ov", "Overlay", "Estatísticas por cima do jogo", "Ctrl + Shift + O mostra e esconde. Aparece em janela sem borda e na maioria dos jogos em tela cheia.",
+        new("ov", "Overlay", "Estatísticas por cima do jogo", "Ctrl + Shift + O mostra e esconde. Aparece em janela sem borda e na maioria dos jogos em tela cheia. O nome em azul é quem está segurando o FPS.",
             [new("linha", "Faixa"), new("bloco", "Bloco"), new("fps", "Só FPS"), new("off", "Desligado")]),
         new("ovpos", "Overlay", "Posição", "", [new("te", "Esquerda, em cima"), new("tc", "Centro, em cima"), new("td", "Direita, em cima"), new("bd", "Direita, embaixo")]),
 
@@ -78,8 +78,12 @@ static class Settings
         new() { Id = "fps", Name = "Mais FPS", Values = new() { ["dlss"] = "perf", ["model"] = "k", ["vsync"] = "off", ["tex"] = "perf", ["ram"] = "4", ["gpu"] = "nvidia", ["power"] = "max", ["lat"] = "on", ["prio"] = "alta" } },
         new() { Id = "equilibrado", Name = "Equilibrado", Values = new() { ["dlss"] = "bal", ["model"] = "k", ["ram"] = "4", ["gpu"] = "nvidia", ["lat"] = "on" } },
         new() { Id = "qualidade", Name = "Mais qualidade", Values = new() { ["dlss"] = "qual", ["model"] = "novo", ["tex"] = "hq", ["aniso"] = "16", ["ram"] = "4", ["gpu"] = "nvidia", ["power"] = "max" } },
+        Quiet(),
         Plain(),
     ];
+
+    /// Menos calor e menos barulho: as ventoinhas ficam no automático e a placa só trabalha para 60 FPS.
+    public static Profile Quiet() => new() { Id = "silencioso", Name = "Silencioso", Values = new() { ["ultra"] = "off", ["fps"] = "60", ["dlss"] = "perf", ["model"] = "k", ["ram"] = "4", ["gpu"] = "nvidia" } };
 
     /// Para medir quanto o launcher ajuda: nada ligado, só a mesma placa e as estatísticas.
     public static Profile Plain() => new() { Id = "puro", Name = "Sem otimização", Values = new() { ["ultra"] = "off", ["gpu"] = "nvidia" } };

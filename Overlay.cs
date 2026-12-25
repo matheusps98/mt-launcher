@@ -119,12 +119,14 @@ class Overlay : Layer
     readonly Func<Sample?> helper;
     readonly Func<IntPtr> game;
     readonly Queue<double> graph = new();
+    readonly Holder holder;
+    string holds = ""; // a sigla de quem segura o FPS
     readonly System.Windows.Forms.Timer tick = new() { Interval = 1000 };
     bool hidden;
 
-    public Overlay(string style, string corner, Func<Sample?> helper, Func<IntPtr> game)
+    public Overlay(string style, string corner, Func<Sample?> helper, Func<IntPtr> game, int cap = 0)
     {
-        (this.style, this.corner, this.helper, this.game) = (style, corner, helper, game);
+        (this.style, this.corner, this.helper, this.game, holder) = (style, corner, helper, game, new(cap));
         Text = "MT Launcher estatísticas";
         Stats.Read(); // a primeira leitura só marca o ponto de partida do uso do processador
         tick.Tick += (_, _) => Draw();
@@ -165,7 +167,9 @@ class Overlay : Layer
         foreach (var ms in s?.Ms ?? []) graph.Enqueue(ms);
         while (graph.Count > 120) graph.Dequeue();
         var screen = ScreenOf(game() is var h && h != 0 ? h : Handle);
-        using var picture = Render(Cells(s, Stats.Read()), screen.Height / 1080f);
+        var now = Stats.Read();
+        holds = holder.Next(now, s?.Fps ?? 0) switch { "limit" => "FPS", "gpu" => "GPU", "cpu" => "CPU", _ => "" };
+        using var picture = Render(Cells(s, now), screen.Height / 1080f);
         var gap = screen.Height / 90;
         var at = new Point(
             corner[1] == 'e' ? screen.Left + gap : corner[1] == 'c' ? screen.Left + (screen.Width - picture.Width) / 2 : screen.Right - picture.Width - gap,
@@ -202,7 +206,7 @@ class Overlay : Layer
         }
         void Cell(int i, float left, float middle, float room)
         {
-            Say(cells[i].Label, label, Fog, left, middle + (i == 0 ? 2 : 1) * k);
+            Say(cells[i].Label, label, cells[i].Label == holds ? Cold : Fog, left, middle + (i == 0 ? 2 : 1) * k);
             left += room;
             foreach (var p in cells[i].Parts)
             {

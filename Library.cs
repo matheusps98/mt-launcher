@@ -46,6 +46,7 @@ class Config
     public bool BigStart { get; set; } // abrir já em Big Picture
     public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
     public bool Compares { get; set; } // já recebeu o perfil "Sem otimização"
+    public bool Quiets { get; set; } // e o "Silencioso"
     public Dictionary<uint, Speed> Speeds { get; set; } = []; // por número do disco
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
 }
@@ -80,7 +81,9 @@ class Library
         GpuGen = Generation(GpuName);
         Pc = new(Math.Round(Tuner.Vram(), 1), GpuGen);
         if (!C.Compares && C.Profiles.All(p => p.Id != "puro")) C.Profiles.Add(Settings.Plain());
-        C.Compares = true;
+        if (!C.Quiets && C.Profiles.All(p => p.Id != "silencioso"))
+            C.Profiles.Insert(C.Profiles.FindIndex(p => p.Id == "puro") is >= 0 and var at ? at : C.Profiles.Count, Settings.Quiet());
+        C.Compares = C.Quiets = true;
         // Quem já jogava antes de o tempo ser somado começa com o que o histórico guardou.
         foreach (var g in C.Games.Where(g => g.LastPlayed == null && History.Of(g.Id).Count > 0))
             (g.Played, g.LastPlayed) = (History.Of(g.Id).Sum(m => (long)m.Seconds), History.Of(g.Id)[0].At);
@@ -566,8 +569,10 @@ class Library
             Save();
             var limit = GpuName == "" ? 0 : int.Parse(Settings.Get(p, "fps")); // quem limita é o driver NVIDIA
             var label = p.Name + (limit == 0 ? "" : $", até {limit} FPS") + (tuned ? $", nível {g.Tune!.Name}" : "") + (Chosen(g, cuts) is > 0 and var n ? n == 1 ? ", 1 corte" : $", {n} cortes" : "");
-            match = (g.Id, new(label), tuned ? g.Tune : null, Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit));
-            await Follow(open, match.Value.Log, p, report);
+            var cap = Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit);
+            var goal = tuned ? Math.Min(cap, g.Tune!.Goal) : cap; // com nível automático, o jogo também é limitado na meta
+            match = (g.Id, new(label, goal), tuned ? g.Tune : null, cap);
+            await Follow(open, match.Value.Log, goal, p, report);
         }
         finally { closed.Cancel(); vetting?.Stop.Cancel(); open = null; GameWindow = 0; EndSession(); }
     }
@@ -675,7 +680,7 @@ class Library
 
     // shortcut: se o programa da loja já estava aberto antes, não dá para saber que foi este jogo que o chamou;
     // nesse caso, aponte o .exe do jogo em "Trocar executável".
-    async Task Follow(GameTree game, MatchLog log, Profile p, Report report)
+    async Task Follow(GameTree game, MatchLog log, int cap, Profile p, Report report)
     {
         var clock = Stopwatch.StartNew();
         TimeSpan early = TimeSpan.FromMinutes(2), patience = TimeSpan.FromMinutes(10), seen = default;
@@ -708,7 +713,7 @@ class Library
         for (int i = 0; i < 30 && !Running() && !Coming(); i++) await Second();
         if (pid == 0 && !Coming()) { report("start", "warn", "O jogo fechou logo depois de abrir"); return; }
         report("start", "live", "Jogo aberto" + note);
-        using var overlay = Stats = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow) : null;
+        using var overlay = Stats = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow, cap) : null;
         overlay?.Show();
         for (bool on; (on = Running()) || Coming(); await Second())
             if (on) log.Add(Admin.Last, global::Stats.Read(), game.Front);

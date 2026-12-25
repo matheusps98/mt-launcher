@@ -37,13 +37,20 @@ function plot(m) {
 }
 
 // O que a partida sugere mudar, do mais útil para o menos.
+const HELD = {
+  limit: ['Limite de FPS', 'O jogo ficou no limite de FPS do perfil ou da tela. A placa de vídeo não precisou de mais que isso.'],
+  gpu: ['Placa de vídeo', 'A placa de vídeo trabalhou no máximo na maior parte da partida. Para ter mais FPS, use um DLSS mais leve ou tire efeitos na Análise.'],
+  cpu: ['Processador', 'O processador trabalhou no máximo na maior parte da partida. Baixar a imagem ajuda pouco: feche outros programas e, no menu do jogo, diminua multidões e distância de visão.'],
+  other: ['Fora da placa', 'A placa de vídeo tinha folga. Quem segurou foi o processador, o V-Sync ou um limite no menu do próprio jogo, e baixar a imagem ajuda pouco.'],
+};
 function advice(m, g) {
   const p = profileOf(g), say = [], caps = S.settings.find(s => s.key === 'fps').options.map(o => +o.v);
   if (!m.fps) say.push('<p>O FPS não foi medido. Ele depende da permissão de administrador e do modo ultra ou do overlay ligado.</p>');
+  if (HELD[m.held]) say.push(`<p>${HELD[m.held][1]}</p>`);
   if (m.free < 1) say.push(`<p>A memória livre chegou a ${num(m.free, 1)} GB. Feche o navegador e outros programas pesados antes de jogar.</p>`);
   if (m.profile.includes(', nível ') && g.tune?.note) say.push(`<p>${esc(g.tune.note)}</p>`);
   else if (m.fps && g.tunable && !tuning(g) && p.id !== 'puro') say.push(`<p>O launcher pode acertar a qualidade de ${esc(g.name)} para este PC: você escolhe o FPS, e ele muda sombras, texturas e efeitos até chegar lá.</p><button data-sheet="Imagem" class="btn">Escolher o FPS</button>`);
-  if (m.fps && m.fps < 50 && p.id !== 'puro') say.push(`<p>Ficou abaixo de 50 FPS. A análise mostra o que dá para tirar da imagem de ${esc(g.name)} para ele rodar melhor.</p><button data-sheet="analise" class="btn">Abrir a análise</button>`);
+  if (m.fps && m.fps < 50 && p.id !== 'puro' && !['limit', 'cpu', 'other'].includes(m.held)) say.push(`<p>Ficou abaixo de 50 FPS. A análise mostra o que dá para tirar da imagem de ${esc(g.name)} para ele rodar melhor.</p><button data-sheet="analise" class="btn">Abrir a análise</button>`);
   const cap = caps.findLast(c => c && c <= (m.fps + m.low) / 2);
   if (S.gpu.name && m.fps && !tuning(g) && m.low < m.fps * .9 && value(p, 'fps') === '0' && cap) // o limite é do driver NVIDIA
     say.push(`<p>O FPS varia bastante. Um limite de ${cap} deve deixar o jogo mais liso e a placa mais fria. Vale para todos os jogos do perfil ${esc(p.name)}.</p>${btn('cap', `Limitar em ${cap} FPS`, 'btn', `data-cap="${cap}"`)}`);
@@ -77,7 +84,7 @@ function matchSheet(g) {
   const fact = (name, text, warn) => `<li${warn ? ' class="warn"' : ''}><small>${name}</small><b>${text}</b></li>`;
   const at = when(m.at);
   return ['Partidas', part(`<p>${at[0].toUpperCase() + at.slice(1)}, ${span(m.seconds)} de jogo. Perfil ${esc(m.profile)}.</p>`,
-      `<ul class="facts">${m.fps ? fact('FPS médio', num(m.fps)) + fact('1% mais lento', num(m.low)) + fact('Travadas', `${num(m.stutters, 1)}/min`) : ''}${m.gpu > 0 ? fact('Placa, máx.', m.gpu + '°', m.gpu >= 86) : ''}${m.cpu ? fact('Processador, máx.', m.cpu + '°', m.cpu >= 96) : ''}${fact('Memória livre, mín.', num(m.free, 1) + ' GB', m.free < 1)}${fact('Total neste jogo', span(g.played))}</ul>`,
+      `<ul class="facts">${m.fps ? fact('FPS médio', num(m.fps)) + fact('1% mais lento', num(m.low)) + fact('Travadas', `${num(m.stutters, 1)}/min`) : ''}${m.gpu > 0 ? fact('Placa, máx.', m.gpu + '°', m.gpu >= 86) : ''}${m.cpu ? fact('Processador, máx.', m.cpu + '°', m.cpu >= 96) : ''}${fact('Memória livre, mín.', num(m.free, 1) + ' GB', m.free < 1)}${HELD[m.held] ? fact('Segurou o FPS', HELD[m.held][0]) : ''}${fact('Total neste jogo', span(g.played))}</ul>`,
       m.line.length > 1 ? plot(m) : '')
     + (m === all[0] ? advice(m, g) : '')
     + byProfile(all)

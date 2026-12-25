@@ -1,12 +1,27 @@
 using System.Text.Json;
 
 /// Uma partida medida. Zero = não deu para medir. Seconds conta só o tempo jogando; Span vai de ponta a ponta do gráfico. Line e Slow são o FPS e o 1% mais lento ao longo
-/// do tempo; null marca os trechos com outro programa na frente do jogo.
-record Match(DateTime At, int Seconds, int Span, string Profile, double Fps, double Low, double Stutters, int Gpu, int Cpu, double Free, int?[] Line, int?[] Slow);
+/// do tempo; null marca os trechos com outro programa na frente do jogo. Held é quem segurou o FPS na maior parte dele, como em Holder.
+record Match(DateTime At, int Seconds, int Span, string Profile, double Fps, double Low, double Stutters, int Gpu, int Cpu, double Free, int?[] Line, int?[] Slow, string Held = "");
+
+/// Quem segura o FPS neste segundo: "limit" (o limite do perfil ou a tela), "gpu", "cpu", "other" (a placa tem folga, mas não dá para saber quem é) ou "" (sem como dizer).
+class Holder(int cap)
+{
+    double gpu = -1, cpu;
+
+    public string Next(Machine m, double fps)
+    {
+        gpu = m.Gpu < 0 ? -1 : gpu < 0 ? m.Gpu : gpu * .7 + m.Gpu * .3; // o uso pula de um segundo para o outro
+        cpu = cpu * .7 + m.Cpu * .3;
+        return cap > 0 && fps >= cap * .95 && fps <= cap * 1.05 ? "limit" : gpu >= 93 ? "gpu" : cpu >= 90 ? "cpu" : gpu is >= 0 and < 85 ? "other" : "";
+    }
+}
 
 /// Junta uma leitura por segundo enquanto o jogo está aberto.
-class MatchLog(string profile)
+class MatchLog(string profile, int cap = 0)
 {
+    readonly Holder holder = new(cap);
+    readonly Dictionary<string, int> held = [];
     public const int Shortest = 60; // segundos jogando; menos que isso é só abrir e fechar
     const int Points = 120;
     readonly DateTime at = DateTime.Now;
@@ -19,6 +34,8 @@ class MatchLog(string profile)
     {
         if (!front) { seconds.Add(null); return; }
         seconds.Add((s?.Fps ?? 0, s?.Low ?? 0));
+        var who = holder.Next(m, s?.Fps ?? 0);
+        held[who] = held.GetValueOrDefault(who) + 1;
         gpu = Math.Max(gpu, m.GpuTemp);
         free = Math.Min(free, m.Free);
         if (s is null || ReferenceEquals(s, last)) return; // o ajudante mede no próprio ritmo: não conta a mesma leitura duas vezes
@@ -47,7 +64,8 @@ class MatchLog(string profile)
 
         // O 1% já é uma média de 30 s; a mediana dele não deixa uma tela de carregamento pesar na partida toda.
         return new(at, played.Count, shown.Count, profile, fps.Length == 0 ? 0 : Math.Round(fps.Average(), 1), low.Length == 0 ? 0 : low[low.Length / 2],
-            fps.Length == 0 ? 0 : Math.Round(stutters * 60.0 / fps.Length, 1), gpu, cpu, Math.Round(free, 1), Line(x => x.Fps), Line(x => x.Low));
+            fps.Length == 0 ? 0 : Math.Round(stutters * 60.0 / fps.Length, 1), gpu, cpu, Math.Round(free, 1), Line(x => x.Fps), Line(x => x.Low),
+            held.FirstOrDefault(h => h.Value * 2 > played.Count).Key ?? "");
     }
 }
 

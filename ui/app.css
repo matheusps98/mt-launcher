@@ -151,7 +151,7 @@ body.playing #cold { visibility: visible; }
 body.playing #edge { opacity: 1; }
 body.playing #track { --open: 130vw; }
 body.playing :is(#dock, .blade) { visibility: hidden; }
-.steps { list-style: none; padding: 0; display: grid; gap: 15px; min-height: 306px; align-content: end; }
+.steps { flex: none; list-style: none; padding: 0; display: grid; gap: 15px; }
 .steps li { position: relative; padding-left: 26px; color: var(--fog); }
 .steps li::before { content: ""; position: absolute; left: 4px; top: 5px; bottom: 5px; width: 5px; border-radius: 1px; transform: skewX(var(--lean)); background: var(--line); }
 .steps b { display: block; font: 600 18px/1.3 var(--display); }
@@ -278,9 +278,10 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
 
 /* com o aviso de memória, em janela baixa o logo do jogo entraria por baixo da barra de título */
 h1:has(~ .crowd) img { max-height: min(23vh, 34vh - 150px); }
+body.playing h1 img { max-height: min(23vh, 100vh - 540px); } /* e aqui, por baixo da lista de etapas */
 @media (max-height: 680px) { .crowd ~ .recap { display: none; } }
-@media (max-height: 760px) {
-  .steps { gap: 9px; min-height: 0; }
+@media (max-height: 960px) {
+  .steps { gap: 9px; }
   .steps li { display: flex; align-items: baseline; gap: 14px; }
   .steps b { flex: none; width: 104px; font-size: 16px; }
 }
@@ -292,7 +293,7 @@ h1:has(~ .crowd) img { max-height: min(23vh, 34vh - 150px); }
   .play { height: 56px; min-width: 176px; font-size: 22px; }
   #page { gap: 16px; padding-bottom: 22px; width: 62vw; }
   #track { --open: calc(60px + max(66vw, 100vw - var(--rest) * var(--step))); }
-  .steps { gap: 8px; min-height: 0; }
+  .steps { gap: 8px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn::before, .play::before, .seg button::before, .cell::before { transition: background-color .12s, box-shadow .12s; }

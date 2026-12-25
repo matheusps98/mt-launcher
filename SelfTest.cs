@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -241,6 +242,11 @@ static class SelfTest
         Is(m.Seconds == 210 && Math.Abs(m.Fps - 75.1) < .2 && m.Low == 80 && m is { Gpu: 81, Cpu: 80, Free: 0.8 }, $"resume a partida só com o jogo na frente ({m.Seconds} s, {m.Fps} FPS, 1% {m.Low})");
         Is(m.Stutters == 0.6, $"conta cada travada uma vez ({m.Stutters} por minuto)");
         Is(m is { Line.Length: 120, Span: 240 } && m.Line[0] == 100 && m.Line[^1] == 50 && m.Line.Count(x => x is null) is >= 18 and <= 21, "o gráfico começa no primeiro quadro e mostra as pausas");
+        Is(m.Held == "gpu", "diz que a placa de vídeo segurou o FPS");
+        string Held(int cap, double fps, Machine pc) { var one = new MatchLog("x", cap); for (int i = 0; i < 70; i++) one.Add(fps > 0 ? Second(fps, fps) : null, pc, true); return one.Finish()!.Held; }
+        Is(Held(60, 59.7, Pc()) == "limit" && Held(120, 70, Pc() with { Gpu = 60 }) == "other" && Held(120, 70, Pc() with { Gpu = 60, Cpu = 97 }) == "cpu" && Held(120, 0, Pc() with { Gpu = -1 }) == "" && Held(120, 70, Pc() with { Gpu = 89 }) == "",
+            "quem segura o FPS: limite, processador, folga na placa ou sem como dizer");
+        Is(JsonSerializer.Deserialize<Match>("{\"Seconds\":90,\"Line\":[],\"Slow\":[]}") is { Seconds: 90, Held: "" }, "partidas antigas continuam abrindo");
         var brief = new MatchLog("x");
         for (int i = 0; i < 59; i++) brief.Add(Second(60, 60), Pc(), true);
         Is(brief.Finish() is null, "abrir e fechar não conta como partida");
