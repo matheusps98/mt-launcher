@@ -21,6 +21,8 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 
 Com menos de 6 GB de memória livre, a tela mostra quais programas mais ocupam espaço e oferece fechá-los pela janela deles. Se houver algo por salvar, o programa pergunta.
 
+Jogos da Paradox, como Cities: Skylines II, podem abrir direto, sem o programa da loja: jogos novos já entram assim, e nos que estão na lista o botão fica em Este jogo > Abrir o jogo direto. Só testei com o Cities, e uma cópia da Steam pode pedir para abrir por ela.
+
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
 
 ## Ao fechar o jogo
@@ -137,7 +139,7 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 | Xbox + X | Tira ou devolve o som |
 | Xbox + direcional para cima ou para baixo | Volume |
 
-- Finalizar um jogo perde o que não foi salvo nele.
+- Finalizar um jogo perde o que não foi salvo nele. O launcher espera até 30 segundos se o jogo estiver ocupado fechando, para não cortar os ajustes pela metade; se ele simplesmente não atender, encerra em 8.
 - O controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando. Dá para trocar para 3 segundos em Ajustes > Controle.
 - No Windows, o botão Xbox também abre a Game Bar. Se atrapalhar, desligue isso nos ajustes dela.
 - Com o launcher fechado, só segurar o botão Xbox funciona, e só se você ligar isso em Ajustes > Controle > Com o launcher fechado.

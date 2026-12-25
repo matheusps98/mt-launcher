@@ -128,6 +128,14 @@ static class SelfTest
         var found = Library.Scan(lib, []).OrderBy(g => g.Name).ToList();
         Is(found.Count == 2 && found[1].Exe == @"bin\Um.exe", "acha um jogo por subpasta e ignora instaladores");
         Is(Library.Scan(Path.Combine(lib, "Dois"), []).Single().Name == "Dois", "aceita a pasta do próprio jogo");
+
+        // jogo da Paradox: o maior executável é o programa da loja, e a nota ao lado dele diz qual é o jogo
+        Exe(@"Tres\Launcher\dowser.exe", 900); Exe(@"Tres\Tres.exe", 10);
+        string tres = Path.Combine(lib, "Tres"), note = Path.Combine(tres, "Launcher", "launcher-settings.json"), dowser = Path.Combine(tres, "Launcher", "dowser.exe");
+        string? Direct(string text) { File.WriteAllText(note, text); return Library.Direct(tres, dowser); }
+        Is(Library.Scan(tres, []).Single().Exe == @"Launcher\dowser.exe", "Paradox: sem a nota, abre pelo programa da loja");
+        Is(Direct("{\"exePath\": \"../Tres.exe\", \"exeArgs\": []}") == Path.Combine(tres, "Tres.exe") && Library.Scan(tres, []).Single().Exe == "Tres.exe", "Paradox: com a nota, abre o jogo direto");
+        Is(new[] { "{\"exePath\": \"../../Dois/Dois.exe\"}", "{\"exePath\": \"../nada.exe\"}", "{\"exePath\": \"../Tres.exe\", \"exeArgs\": [\"-x\"]}", "{\"exePath\": 1}", "[]", "{" }.All(x => Direct(x) == null), "Paradox: recusa nota estragada, com opções ou que aponta para fora da pasta");
     }
 
     static void Controller()

@@ -245,6 +245,10 @@ class Main : Form
                 using (var d = new OpenFileDialog { Filter = "Executável|*.exe", InitialDirectory = Path.GetDirectoryName(lib.ExePath(G())) })
                     if (d.ShowDialog(this) == DialogResult.OK) lib.SetExe(G(), d.FileName);
                 break;
+            case "direct":
+                Idle();
+                { var g = G(); if (await Task.Run(() => Library.Direct(lib.RootOf(g), lib.ExePath(g))) is { } straight) lib.SetExe(g, straight); }
+                break;
             case "rename": if (Str("name").Trim() is { Length: > 0 } n && n != G().Name) { G().Name = n; lib.Art.Forget(G().Id); lib.Save(); } break;
             case "remove": Idle(); lib.Remove(G()); break;
             case "analyze": { var g = G(); return await Task.Run(() => lib.Analyze(g)) is var f ? new { f.Engine, f.At?.File, Cuts = f.Cuts.Keys, f.Why, lib.Pc.Vram } : null; }
@@ -407,7 +411,7 @@ class Main : Form
         bool Stuck(string path) => quiet.Contains(Path.GetPathRoot(path)!);
         // Um HD parado pode levar segundos para responder, então nada disso roda na janela.
         var (seen, cache, unlimited, xbox, free) = await Task.Run(() => (
-            games.Select(x => (Found: !Stuck(x.exe) && File.Exists(x.exe), Drive: Stuck(x.g.Root) ? $"{x.g.Root[..2]} sem resposta" : Drive(x.g.Root))).ToList(),
+            games.Select(x => (Found: !Stuck(x.exe) && File.Exists(x.exe), Direct: !Stuck(x.exe) && Library.Direct(lib.RootOf(x.g), x.exe) != null, Drive: Stuck(x.g.Root) ? $"{x.g.Root[..2]} sem resposta" : Drive(x.g.Root))).ToList(),
             Library.ShaderCache(), lib.GpuName != "" && Library.CacheUnlimited(), Library.XboxDriver(),
             new DriveInfo(Path.GetPathRoot(lib.C.SsdRoot)!).AvailableFreeSpace));
         return new
@@ -415,7 +419,7 @@ class Main : Form
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

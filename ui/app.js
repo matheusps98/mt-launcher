@@ -314,7 +314,7 @@ const SHEETS = {
         g.saves.length ? `<ul class="copies">${g.saves.map(c => `<li><span>${when(c.at)}</span><span class="dim">${size(c.size)}</span>${btn('restoreSaves', 'Voltar a esta', 'btn quiet', `data-copy="${esc(c.name)}" ${busy || !g.found ? 'disabled' : ''}`)}</li>`).join('')}</ul>` : '<p>Nenhuma cópia ainda.</p>',
         `<div class="row">${btn('keepSaves', 'Copiar agora', 'btn', busy || !g.found ? 'disabled' : '')}${g.saves.length ? btn('saves', 'Abrir pasta das cópias', 'btn quiet') : ''}</div>`)
       + part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
-      + part(`<p>Abre ${esc(g.exe)}</p>`, `<div class="row">${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
+      + part(`<p>Abre ${esc(g.exe)}</p>`, g.direct ? `<p class="dim">Esse é o programa da Paradox. Dá para abrir o jogo direto, sem passar por ele.${S.gpu.name ? ' Assim o DLSS e o limite de FPS do driver também passam a valer.' : ''}</p>` : '', `<div class="row">${g.direct ? btn('direct', 'Abrir o jogo direto', 'btn', busy ? 'disabled' : '') : ''}${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
   },
   shaders: g => ['Shaders', part(`<p>${newDriver(g) ? 'O driver de vídeo mudou desde a última vez, então o jogo vai recompilar os shaders ao abrir. ' : ''}O driver guarda ${gb(S.cache.bytes)} de shaders prontos, ${S.cache.unlimited ? 'sem limite de tamanho.' : 'e apaga os antigos quando enche.'}</p>`,
     '<p class="dim">Quem compila é o jogo ou o driver. Sem limite, nada precisa ser compilado de novo por falta de espaço.</p>',
@@ -417,6 +417,7 @@ const actions = {
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
   relocate: () => act('relocate', { game: game().id }),
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
+  direct: () => { delete art[game().id]?.icon; act('direct', { game: game().id }); },
   remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
   cache: () => act('cache', { on: !S.cache.unlimited }, S.cache.unlimited ? 'Limite padrão do driver de volta.' : 'O driver não apaga mais shaders antigos.'),
   closeApp: async d => {

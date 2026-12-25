@@ -22,6 +22,7 @@ class GameTree
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr process, int flags, StringBuilder path, ref int size);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr window);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
 
     readonly string root, exe;
@@ -97,6 +98,13 @@ class GameTree
         }
         Mine = [.. all.Where(e => paths[e.Id] != "").Select(e => e.Id)];
         Outside = all.Any(e => family.Contains(e.Id) && paths[e.Id] == "");
+    }
+
+    /// Fechando ou travado: já sem janela, ou com ela parada há uns 5 s.
+    public bool Busy()
+    {
+        using var p = Main(0);
+        return p is null || p.MainWindowHandle == 0 || IsHungAppWindow(p.MainWindowHandle);
     }
 
     /// O programa que é o jogo: o que está na frente, senão um com janela, senão o de antes.

@@ -274,7 +274,9 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
 #toast { inset: 62px 24px auto auto; max-width: 440px; padding: 13px 20px; border: 0; border-left: 4px solid var(--warn); background: var(--lift); color: var(--ice); box-shadow: 0 12px 40px #000a; }
 #toast.good { border-color: var(--ok); }
 
-@media (max-height: 680px) { .crowd ~ .recap { display: none; } h1:has(~ .crowd) img { max-height: 14vh; } } /* o logo do jogo entraria por baixo da barra de título */
+/* com o aviso de memória, em janela baixa o logo do jogo entraria por baixo da barra de título */
+h1:has(~ .crowd) img { max-height: min(23vh, 34vh - 150px); }
+@media (max-height: 680px) { .crowd ~ .recap { display: none; } }
 @media (max-height: 760px) {
   .steps { gap: 9px; min-height: 0; }
   .steps li { display: flex; align-items: baseline; gap: 14px; }

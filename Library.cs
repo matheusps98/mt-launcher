@@ -140,6 +140,23 @@ class Library
         [.. new DirectoryInfo(dir).EnumerateFiles("*.exe", new EnumerationOptions { RecurseSubdirectories = depth > 0, MaxRecursionDepth = depth })
             .Where(f => !NotGame.IsMatch(f.Name)).OrderByDescending(f => f.Length)];
 
+    static string? Pick(string root) => Exes(root, 6).FirstOrDefault()?.FullName is { } exe ? Direct(root, exe) ?? exe : null;
+
+    /// O programa da Paradox anota, na própria pasta, qual executável é o jogo. Nulo se este jogo já abre direto.
+    public static string? Direct(string root, string exe)
+    {
+        if (!Path.GetFileName(exe).Equals("dowser.exe", StringComparison.OrdinalIgnoreCase)) return null;
+        var dir = Path.GetDirectoryName(exe)!;
+        try
+        {
+            using var note = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "launcher-settings.json")));
+            if (note.RootElement.TryGetProperty("exeArgs", out var args) && args.GetArrayLength() > 0) return null; // daqui o jogo abre sem opções
+            var game = Path.GetFullPath(Path.Combine(dir, note.RootElement.GetProperty("exePath").GetString()!));
+            return !Path.GetRelativePath(root, game).StartsWith("..") && File.Exists(game) ? game : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException) { return null; }
+    }
+
     /// Uma pasta com executável é um jogo; senão, cada subpasta é um jogo. Devolve quantos entraram.
     public async Task<int> Add(string folder)
     {
@@ -155,16 +172,16 @@ class Library
         var roots = Exes(folder, 0).Length > 0 ? [folder] : Directory.GetDirectories(folder);
         return [.. from root in roots
                    where !known.Contains(root)
-                   let exe = Exes(root, 6).FirstOrDefault()
+                   let exe = Pick(root)
                    where exe != null
-                   select new Game { Name = new DirectoryInfo(root).Name, Root = root, Exe = Path.GetRelativePath(root, exe.FullName), Size = SizeOf(root) }];
+                   select new Game { Name = new DirectoryInfo(root).Name, Root = root, Exe = Path.GetRelativePath(root, exe), Size = SizeOf(root) }];
     }
 
     static long SizeOf(string root) => new DirectoryInfo(root).EnumerateFiles("*", Every).Sum(f => f.Length);
 
     public async Task Relocate(Game g, string folder)
     {
-        var (exe, size) = await Task.Run(() => (File.Exists(Path.Combine(folder, g.Exe)) ? Path.Combine(folder, g.Exe) : Exes(folder, 6).FirstOrDefault()?.FullName, SizeOf(folder)));
+        var (exe, size) = await Task.Run(() => (File.Exists(Path.Combine(folder, g.Exe)) ? Path.Combine(folder, g.Exe) : Pick(folder), SizeOf(folder)));
         if (exe is null) throw new InvalidOperationException("Não achei um executável de jogo nessa pasta.");
         Forget(g);
         (g.Root, g.Exe, g.Size) = (folder, Path.GetRelativePath(folder, exe), size);
@@ -539,7 +556,8 @@ class Library
     public IntPtr GameWindow { get; private set; }
     public Overlay? Stats { get; private set; }
 
-    /// Pede para o jogo fechar, como no X da janela. Se ele não atender em 6 s, encerra à força.
+    /// Pede para o jogo fechar, como no X da janela. Encerra à força se ele seguir normal por 8 s, ou se passar de 30 s:
+    /// o Cities fica 16 s parado e só grava os ajustes no fim. Encerrar antes corta o arquivo pela metade.
     public async Task EndGame()
     {
         if (open is not { } game) return;
@@ -553,7 +571,13 @@ class Library
                 catch (Exception e) when (e is ArgumentException or Win32Exception or InvalidOperationException) { } // protegido ou já fechou
         }
         Each(p => p.CloseMainWindow());
-        for (int i = 0; i < 24 && game.Mine.Length > 0; i++) { await Task.Delay(250); game.Look(); }
+        var clock = Stopwatch.StartNew();
+        for (var busy = TimeSpan.Zero; game.Mine.Length > 0 && clock.Elapsed.TotalSeconds < 30 && (clock.Elapsed - busy).TotalSeconds < 8;)
+        {
+            await Task.Delay(250);
+            game.Look();
+            if (game.Busy()) busy = clock.Elapsed;
+        }
         Each(p => p.Kill());
         await Task.Delay(300);
         game.Look();
