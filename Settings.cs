@@ -7,7 +7,10 @@ using System.Text.RegularExpressions;
 record Opt(string V, string Label, [property: JsonIgnore] (uint Id, uint Val)[]? Drs = null);
 
 /// MinGen = primeira geração RTX que suporta o recurso (30 = RTX 30xx). A primeira opção é o padrão.
-record Setting(string Key, string Group, string Label, string Help, Opt[] Options, int MinGen = 0);
+record Setting(string Key, string Group, string Label, string Help, Opt[] Options, int MinGen = 0)
+{
+    public bool Driver => Options.Any(o => o.Drs != null); // gravado no driver NVIDIA: em outra placa não faz nada
+}
 
 static class Settings
 {

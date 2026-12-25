@@ -87,17 +87,21 @@ class Library
 
     public static int Generation(string gpu) => Regex.Match(gpu, @"RTX (\d\d)\d\d\b") is { Success: true } m ? int.Parse(m.Groups[1].Value) : 0;
 
+    /// Nome da placa NVIDIA e versão do driver. Sem NVIDIA, o nome vem vazio e a versão é a do vídeo que houver, para saber quando ela muda.
     public static (string Name, string Driver) Gpu()
     {
+        var other = "";
         using var cls = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")!;
         foreach (var name in cls.GetSubKeyNames().Where(n => n.All(char.IsDigit)))
         {
             using var k = cls.OpenSubKey(name);
-            if (k?.GetValue("DriverDesc") is not string desc || !desc.Contains("NVIDIA")) continue;
-            var digits = ((string)k.GetValue("DriverVersion", "")!).Replace(".", "");
+            if (k?.GetValue("DriverDesc") is not string desc) continue;
+            var version = (string)k.GetValue("DriverVersion", "")!;
+            if (!desc.Contains("NVIDIA")) { if (other == "") other = version; continue; }
+            var digits = version.Replace(".", "");
             return (desc, digits.Length < 5 ? "" : digits[^5..^2] + "." + digits[^2..]); // 32.0.16.2101 -> 621.01
         }
-        return ("", "");
+        return ("", other);
     }
 
     static string Local(string p) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), p);

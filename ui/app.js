@@ -185,7 +185,7 @@ function tags(g) {
   const p = profileOf(g), on = S.settings.filter(s => s.group === 'Experimental' && value(p, s.key) === 'on' && S.gpu.gen >= s.minGen).map(s => s.label.replace(/ \(.*| mais nova/, ''));
   return [
     ['DLSS', 'DLSS', S.gpu.gen < 20 ? 'Indisponível' : label(p, 'dlss')],
-    ['Imagem', 'Imagem', tuning(g) && g.tune ? 'Nível ' + g.tune.name : value(p, 'fps') === '0' ? 'FPS sem limite' : label(p, 'fps') + ' FPS'],
+    ['Imagem', 'Imagem', tuning(g) && g.tune ? 'Nível ' + g.tune.name : !S.gpu.name || value(p, 'fps') === '0' ? 'FPS sem limite' : label(p, 'fps') + ' FPS'],
     ['Desempenho', 'Desempenho', value(p, 'ultra') === 'on' ? 'Modo ultra' : value(p, 'ram') === '0' ? 'Normal' : label(p, 'ram') + ' na RAM'],
     ['Overlay', 'Overlay', label(p, 'ov')],
     ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
@@ -274,11 +274,10 @@ const tuneNote = g => !g.tunable ? `<p class="locked">O nível automático só e
 function settingsSheet(group, g) {
   const p = profileOf(g);
   return `<p class="dim">Perfil ${esc(p.name)}. Vale para todos os jogos que usam este perfil, na próxima vez que você apertar Jogar.</p>
-  ${S.gpu.name ? '' : '<p class="locked">Sem placa NVIDIA, os ajustes de driver não valem aqui.</p>'}
   ${S.settings.filter(s => s.group === group).map(s => {
-    const off = S.gpu.gen < s.minGen;
+    const alien = s.driver && !S.gpu.name, off = alien || S.gpu.gen < s.minGen;
     return `<div class="set"><div class="name">${esc(s.label)}</div><p class="dim">${esc(s.help)}</p>${seg(s.key, s.options, off ? s.options[0].v : value(p, s.key), off)}
-      ${off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', '') || 'outra marca')}.</p>` : ''}${s.key === 'tune' ? tuneNote(g) : ''}</div>`;
+      ${alien ? '<p class="locked">Só funciona com placa NVIDIA.</p>' : off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', ''))}.</p>` : ''}${s.key === 'tune' ? tuneNote(g) : ''}</div>`;
   }).join('')}${group === 'Overlay' ? part('<p class="dim">Mostra FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas. FPS e temperatura do processador precisam da permissão de administrador.</p>', btn('overlay', 'Ver exemplo na tela')) : ''}`;
 }
 // Xbox One S branco, visto de frente
@@ -417,7 +416,7 @@ const actions = {
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
   relocate: () => act('relocate', { game: game().id }),
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
-  direct: () => { delete art[game().id]?.icon; act('direct', { game: game().id }); },
+  direct: () => { delete art[game().id]?.icon; act('direct', { game: game().id }, 'Agora o jogo abre direto.'); },
   remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
   cache: () => act('cache', { on: !S.cache.unlimited }, S.cache.unlimited ? 'Limite padrão do driver de volta.' : 'O driver não apaga mais shaders antigos.'),
   closeApp: async d => {

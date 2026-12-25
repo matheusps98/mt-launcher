@@ -146,7 +146,7 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 
 ## Bom saber
 
-- Os ajustes de driver exigem placa NVIDIA. Sem ela, o resto funciona.
+- Os ajustes de driver (DLSS, V-Sync, limite de FPS, filtros, energia da placa e latência) exigem placa NVIDIA. Sem ela, aparecem bloqueados e o resto funciona. Isso foi testado simulando a falta da placa, não num PC sem ela.
 - Jogos de PC compilam os próprios shaders. Nenhum launcher faz isso por eles antes de abrir. O que dá para fazer, em Unreal 4 e 5, é pedir que o jogo crie os shaders no carregamento em vez de no meio da partida: Ajustes > Desempenho > Preparar shaders. Vem desligado, porque gasta mais memória e o carregamento demora mais.
 - FPS, temperatura do processador e ventoinhas exigem administrador. O instalador cria uma tarefa do Windows para isso, então ele não pergunta a cada jogo. Só um ajudante separado usa essa permissão; o launcher e os jogos rodam sem ela.
 - Com o jogo aberto, a tela do launcher dorme: de 413 MB de memória, ele fica com menos de 100 MB em uso. Voltar a ele acorda a tela.

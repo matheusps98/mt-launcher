@@ -19,7 +19,7 @@ button { border: 0; background: none; cursor: pointer; }
 button:disabled { cursor: default; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; }
-p { max-width: 62ch; }
+p { max-width: 62ch; overflow-wrap: anywhere; } /* o caminho de uma pasta pode não ter onde quebrar */
 .dim { color: var(--fog); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .ic { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
