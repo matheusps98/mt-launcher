@@ -64,6 +64,7 @@ static class Analysis
     };
 
     // Unreal 3: seção [SystemSettings]. As texturas de cada grupo entram em Old().
+    // Sem ScreenPercentage: no Batman, até 99% já apaga quase toda a cena.
     static readonly Dictionary<string, string> Unreal3 = new()
     {
         ["dof"] = "DepthOfField=False",
@@ -80,7 +81,6 @@ static class Analysis
         ["far"] = "MaxDrawDistanceScale=0.500000 DecalCullDistanceScale=0.500000 LevelOfDetail=0",
         ["pixel"] = "TextureResolution=0 MaxAnisotropy=1",
         ["clay"] = "SkeletalMeshLODBias=2 DetailMode=0 bAllowHighQualityMaterials=False AllowSubsurfaceScattering=False",
-        ["res"] = "ScreenPercentage=50.000000",
     };
 
     // Cities: Skylines II: os mesmos valores que o jogo grava quando o menu está no mais baixo.

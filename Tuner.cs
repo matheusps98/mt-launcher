@@ -43,7 +43,7 @@ static class Tuner
         ["BatmanAK.exe"] = new(@"..\..\BmGame\Config\BmSystemSettings.ini", "SystemSettings", (l, tex, _, goal) =>
         {
             int[] step = [0, 0, 1, 2, 2];
-            return $"TextureResolution={step[tex]} ShadowQuality={step[l]} LevelOfDetail={step[l]} Antialiasing={(l > 0 ? 1 : 0)} MotionBlur={l > 0} ScreenPercentage={new[] { 67, 83, 100, 100, 100 }[l]}.000000"
+            return $"TextureResolution={step[tex]} ShadowQuality={step[l]} LevelOfDetail={step[l]} Antialiasing={(l > 0 ? 1 : 0)} MotionBlur={l > 0}"
                 + $" bEnableRainFX={l > 3} bEnableVolumetricLighting={l > 3} bEnableInteractiveSmoke=False bEnableInteractivePaperDebris=False MaxFPS={goal}.000000";
         }),
     };
@@ -94,6 +94,7 @@ static class Tuner
         var tuned = Set(at, File.Exists(backup) ? Undo(at, text, Read(backup), wrote) : text, values);
         if (!File.Exists(backup)) Write(backup, text);
         if (tuned != text) Write(at.File, tuned);
+        Mirror(at, wrote.Union(values.Keys));
     }
 
     /// Devolve só os ajustes que o launcher mudou; o resto fica como o jogador deixou.
@@ -103,7 +104,25 @@ static class Tuner
         var text = Undo(at, Read(at), before, wrote);
         if (before == "" && text.Trim() == "") File.Delete(at.File); // o arquivo só existia por nossa causa
         else Write(at.File, text);
+        Mirror(at, wrote);
         File.Delete(backup);
+    }
+
+    // Batman: estes ajustes ficam também num segundo arquivo, e é o valor dele que vale no jogo. Nome no .ini = nome lá.
+    static readonly Dictionary<string, string> Gfx = Analysis.Pairs("ResX=ResolutionX ResY=ResolutionY Antialiasing=Anti-Aliasing TextureResolution=Texture_Resolution ShadowQuality=Shadow_Quality LevelOfDetail=Level_Of_Detail"
+        + " MotionBlur=MotionBlur bEnableRainFX=Rain_FX bEnableVolumetricLighting=Volumetric_Lighting bEnableInteractiveSmoke=Interactive_Smoke bEnableInteractivePaperDebris=Interactive_Paper_Debris");
+
+    /// Repete no segundo arquivo do Batman o que ficou no .ini.
+    static void Mirror(Spot at, IEnumerable<string> keys)
+    {
+        var file = Path.Combine(Analysis.Docs, @"WB Games\Batman Arkham Knight\GFXSettings.BatmanArkhamKnight.xml");
+        if (Path.GetFileName(at.File) != "BmSystemSettings.ini" || !File.Exists(file)) return;
+        var utf16 = new UnicodeEncoding(false, false); // o jogo grava sem a marca de UTF-16 no começo
+        string ini = Read(at), was = utf16.GetString(File.ReadAllBytes(file)), text = was;
+        foreach (var key in keys)
+            if (Gfx.TryGetValue(key, out var name) && Get(at, ini, key) is { } value)
+                text = Regex.Replace(text, $@"(?<=Name=""{name}"" [^>]*Value="")[^""]*", value is "True" or "False" ? value.ToLowerInvariant() : value);
+        if (text != was) Write(file, text, utf16);
     }
 
     static string Undo(Spot at, string text, string before, IEnumerable<string> keys)
@@ -121,10 +140,10 @@ static class Tuner
         return (bytes is [0xFF, 0xFE, ..] ? Encoding.Unicode : Encoding.Latin1).GetString(bytes);
     }
     static string Read(Spot at) => at.Form == Layout.Unreal && !File.Exists(at.File) ? "" : Read(at.File);
-    static void Write(string file, string text)
+    static void Write(string file, string text, Encoding? code = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllBytes(file + ".mt-tmp", (text.StartsWith('\uFEFF') ? Encoding.Unicode : Encoding.Latin1).GetBytes(text));
+        File.WriteAllBytes(file + ".mt-tmp", (code ?? (text.StartsWith('\uFEFF') ? Encoding.Unicode : Encoding.Latin1)).GetBytes(text));
         File.Move(file + ".mt-tmp", file, true);
     }
 

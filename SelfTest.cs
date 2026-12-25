@@ -176,6 +176,7 @@ static class SelfTest
         const string before = "[Settings]\r\nMonitor=0\r\nDLSSQuality=Balanced          ; Values: Off, Performance\r\nFSRQuality=Off                ; Values: Off\r\nRenderScale=100\r\nPreset=Original               ; Valores é\r\nTextureQuality=High           ; Values: Min\r\nShadowQuality=Ultra";
         Directory.CreateDirectory(Path.GetDirectoryName(ini)!);
         Directory.CreateDirectory(Path.GetDirectoryName(sys)!);
+        Analysis.Docs = Path.Combine(tmp, "usuario", "Documentos"); // o Batman guarda parte dos ajustes em Documentos
         File.WriteAllText(ini, before);
         var tune = new Tune { Goal = 60, Level = 0 };
         Pc intel = new(0, 0), dell = new(6, 30);
@@ -195,6 +196,20 @@ static class SelfTest
         File.WriteAllText(sys, "[SystemSettings]\r\nMaxFPS=30.000000\r\nMotionBlur=True\r\nMotionBlurPause=True\r\nTextureResolution=2\r\nDefaultMaxFPS=30.000000\r\n\r\n[SystemSettingsMobile]\r\nMotionBlur=True\r\nMaxFPS=30.000000\r\n");
         Put(bat, new() { Goal = 90, Level = 2 }, new(2, 0));
         Is(File.ReadAllText(sys) == "[SystemSettings]\r\nMaxFPS=90.000000\r\nMotionBlur=True\r\nMotionBlurPause=True\r\nTextureResolution=0\r\nDefaultMaxFPS=30.000000\r\n\r\n[SystemSettingsMobile]\r\nMotionBlur=True\r\nMaxFPS=30.000000\r\n", "Batman: solta o limite de FPS, texturas cabem na placa e as outras seções ficam iguais");
+        Tuner.Restore(Tuner.For(bat)!.At(bat), kept, wrote);
+        wrote = [];
+
+        // o segundo arquivo do Batman: UTF-16 sem marca, com os mesmos ajustes em outros nomes
+        var gfx = Path.Combine(Analysis.Docs, @"WB Games\Batman Arkham Knight\GFXSettings.BatmanArkhamKnight.xml");
+        var utf16 = new System.Text.UnicodeEncoding(false, false);
+        const string options = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<A Value=\"Batman®\" />\n<OPTION Name=\"Texture_Resolution\" Registered=\"True\" Type=\"Integer\" Value=\"2\">\n\t<RANGE MinValue=\"0\" />\n</OPTION>\n<OPTION Name=\"Vsync\" Registered=\"True\" Type=\"Bool\" Value=\"true\" />\n<OPTION Name=\"MotionBlur\" Registered=\"True\" Type=\"Bool\" Value=\"true\" />\n";
+        Directory.CreateDirectory(Path.GetDirectoryName(gfx)!);
+        File.WriteAllText(gfx, options, utf16);
+        Put(bat, new() { Goal = 60, Level = 0 }, intel);
+        Is(File.ReadAllText(gfx, utf16) == options.Replace("Value=\"2\"", "Value=\"0\"").Replace("\"MotionBlur\" Registered=\"True\" Type=\"Bool\" Value=\"true\"", "\"MotionBlur\" Registered=\"True\" Type=\"Bool\" Value=\"false\""), "Batman: repete os ajustes no segundo arquivo do jogo, sem mexer no resto");
+        Is(Enumerable.Range(0, 5).All(l => !Tuner.Values(Tuner.For(bat)!, new() { Goal = 60, Level = l }, dell).ContainsKey("ScreenPercentage")), "Batman: não mexe no ajuste que apaga a cena");
+        Tuner.Restore(Tuner.For(bat)!.At(bat), kept, wrote);
+        Is(File.ReadAllBytes(gfx).SequenceEqual(utf16.GetBytes(options)), "Batman: o segundo arquivo volta igual");
         Is(Tuner.For(@"C:\x\GOW.EXE") != null && Tuner.For("outro.exe") is null, "só ajusta jogos que conhece");
 
         static Match Played(int fps, int low, int seconds = 300) => new(DateTime.Now, seconds, seconds, "x", fps, low, 0, 0, 0, 5, [20, fps, fps, null, fps, fps], []);
