@@ -61,6 +61,8 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
     bool Write()
     {
         var saves = Find();
+        // sem o HD, uma cópia só com os saves deste PC pareceria completa e empurraria para fora as que são
+        if (!File.Exists(exe)) throw new InvalidOperationException("Não achei a pasta do jogo, e a cópia ficaria incompleta. Conecte o HD.");
         if (saves.Count == 0 || Copies(store).Any(c => Same(c, saves))) return false;
         var size = saves.Values.Sum(f => f.Length);
         if (size > TooBig) throw new InvalidOperationException($"Os saves somam {size / 1e9:0.0} GB e não foram copiados.");

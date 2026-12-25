@@ -194,9 +194,10 @@ class Library
     }
 
     /// Um HD externo pode voltar com outra letra: segue o mesmo disco. Devolve a letra nova, ou nulo se nada mudou.
-    public async Task<string?> Follow(Func<string, bool> ready)
+    public async Task<string?> FindMoved(Func<string, bool> ready)
     {
-        var looked = await Task.Run(() => C.Games.Where(g => ready(g.Root)).Select(g =>
+        var games = C.Games.ToList(); // a lista pode mudar enquanto os discos respondem
+        var looked = await Task.Run(() => games.Where(g => ready(g.Root)).Select(g =>
         {
             var exe = Path.Combine(g.Root, g.Exe);
             return (Game: g, At: File.Exists(exe) ? exe : g.Volume != 0 ? Drives.Elsewhere(exe, g.Volume) : null);
@@ -535,7 +536,7 @@ class Library
             catch (Win32Exception e) { throw new InvalidOperationException("O Windows não abriu o jogo: " + e.Message); }
             g.LastDriver = DriverVersion;
             Save();
-            var limit = int.Parse(Settings.Get(p, "fps"));
+            var limit = GpuName == "" ? 0 : int.Parse(Settings.Get(p, "fps")); // quem limita é o driver NVIDIA
             var label = p.Name + (limit == 0 ? "" : $", até {limit} FPS") + (tuned ? $", nível {g.Tune!.Name}" : "") + (Chosen(g, cuts) is > 0 and var n ? n == 1 ? ", 1 corte" : $", {n} cortes" : "");
             match = (g.Id, new(label), tuned ? g.Tune : null, Math.Min(Tuner.Hz(), limit == 0 ? int.MaxValue : limit));
             await Follow(open, match.Value.Log, p, report);

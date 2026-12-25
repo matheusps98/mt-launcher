@@ -411,7 +411,7 @@ class Main : Form
         await Task.WhenAll(games.SelectMany(x => new[] { x.exe, Path.Combine(x.g.Root, x.g.Exe) }).DistinctBy(Path.GetPathRoot).ToList().Select(async f => { if (!await Drives.Answers(f, shown ? Drives.Patience : Drives.Opening)) quiet.Add(Path.GetPathRoot(f)!); }));
         shown = true;
         bool Stuck(string path) => quiet.Contains(Path.GetPathRoot(path)!);
-        if (jobKind == "" && await lib.Follow(x => !Stuck(x)) is { } letter)
+        if (jobKind == "" && await lib.FindMoved(x => !Stuck(x)) is { } letter)
         {
             Post(new { ev = "moved", text = $"O disco dos jogos agora é {letter}. O launcher já abre de lá." });
             return await State();

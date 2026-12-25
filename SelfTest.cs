@@ -70,6 +70,12 @@ static class SelfTest
         var refused = false;
         try { saves.Restore("9.zip"); } catch (InvalidOperationException) { refused = true; }
         Is(refused && !File.Exists(Path.Combine(tmp, "saves", "fora.txt")), "cópia que aponta para fora é recusada");
+        var before = Kept();
+        Directory.Move(game, game + "-desconectado");
+        Put(mine, "sem o HD", 11);
+        refused = false;
+        try { saves.Keep(); } catch (InvalidOperationException) { refused = true; }
+        Is(refused && Kept().SequenceEqual(before), "sem o HD, não guarda cópia pela metade");
     }
 
     static void Copy(string tmp)
