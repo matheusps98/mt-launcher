@@ -17,6 +17,29 @@ class Holder(int cap)
     }
 }
 
+/// O que vale interromper o jogador para dizer. Recebe uma leitura por segundo e fala de cada assunto uma vez por partida.
+class Alarm
+{
+    readonly HashSet<string> said = [];
+    int tight, hot, boil, quiet;
+    bool plugged;
+
+    public string? Next(Machine m, int cpu, bool battery)
+    {
+        tight = m.Free < .5 ? tight + 1 : 0;
+        hot = m.GpuTemp >= 87 ? hot + 1 : 0;
+        boil = cpu >= 97 ? boil + 1 : 0;
+        plugged |= !battery;
+        if (quiet-- > 0) return null; // o recado anterior ainda está na tela
+        var text = battery && plugged && said.Add("tomada") ? "O notebook saiu da tomada e vai render menos"
+            : tight >= 10 && said.Add("memória") ? $"Só {m.Free:0.0} GB de memória livre: o jogo pode travar"
+            : hot >= 30 && said.Add("placa") ? $"Placa de vídeo a {m.GpuTemp}°: levante o notebook ou limite o FPS"
+            : boil >= 60 && said.Add("processador") ? $"Processador a {cpu}°: levante o notebook ou limite o FPS" : null;
+        if (text != null) quiet = 10;
+        return text;
+    }
+}
+
 /// Junta uma leitura por segundo enquanto o jogo está aberto.
 class MatchLog(string profile, int cap = 0)
 {

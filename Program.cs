@@ -51,6 +51,7 @@ class Main : Form
         MinimumSize = LogicalToDeviceUnits(new Size(900, 620));
         StartPosition = FormStartPosition.CenterScreen;
         Controls.Add(web);
+        lib.Tell = text => note.Say(text, lib.GameWindow);
         Load += async (_, _) =>
         {
             Big(big || lib.C.BigStart);
@@ -105,7 +106,7 @@ class Main : Form
             case Shortcut.Found: Post(new { ev = "pad", on = padOn = value == 1, charge = charge = -1 }); break;
             case Shortcut.Charge:
                 Post(new { ev = "charge", charge = charge = value });
-                if (jobLive && value is 0 or 1) note.Say(value == 0 ? "A bateria do controle está acabando" : "A bateria do controle está baixa", lib.GameWindow);
+                if (jobLive && value is 0 or 1) note.Say(value == 0 ? "A bateria do controle está acabando" : "A bateria do controle está baixa", lib.GameWindow, true);
                 break;
             case Shortcut.VolumeUp or Shortcut.VolumeDown or Shortcut.Mute: Pad.Volume(does); break;
             case Shortcut.Home:
@@ -263,6 +264,8 @@ class Main : Form
                 { var g = G(); if (await Task.Run(() => Library.Direct(lib.RootOf(g), lib.ExePath(g))) is { } straight) lib.SetExe(g, straight); }
                 break;
             case "rename": if (Str("name").Trim() is { Length: > 0 } n && n != G().Name) { G().Name = n; lib.Art.Forget(G().Id); lib.Save(); } break;
+            case "args": G().Args = Str("args").Trim(); lib.Save(); break;
+            case "batteryProfile": lib.C.BatteryProfile = Str("profile"); lib.Save(); break;
             case "remove": Idle(); lib.Remove(G()); break;
             case "analyze": { var g = G(); return await Task.Run(() => lib.Analyze(g)) is var f ? new { f.Engine, f.At?.File, Cuts = f.Cuts.Keys, f.Why, lib.Pc.Vram } : null; }
             case "cuts":
@@ -280,6 +283,7 @@ class Main : Form
             case "deleteProfile":
                 if (lib.C.Profiles.Count == 1) throw new InvalidOperationException("Mantenha pelo menos um perfil.");
                 lib.C.Profiles.RemoveAll(x => x.Id == Str("profile"));
+                if (lib.C.BatteryProfile == Str("profile")) lib.C.BatteryProfile = "";
                 lib.Save();
                 await Settle();
                 break;
@@ -457,8 +461,8 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, lib.C.SavesTo, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, x.g.Store, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
+            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, lib.C.SavesTo, battery = new { has = !SystemInformation.PowerStatus.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery), profile = lib.C.BatteryProfile }, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, x.g.Args, x.g.Store, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

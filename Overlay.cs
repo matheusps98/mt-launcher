@@ -4,8 +4,43 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.VisualBasic.Devices;
 
-/// Uso da máquina, sem administrador. Valores da placa ficam em -1 sem NVIDIA.
+/// Uso da máquina, sem administrador. Sem NVIDIA, da placa só vem o uso; o resto fica em -1.
 record Machine(int Cpu, double Ram, double Free, int Gpu, int GpuTemp, int Watts, double Vram);
+
+/// Uso da placa de vídeo pelo contador do Windows, que vale para Intel e AMD.
+static class Engines
+{
+    [StructLayout(LayoutKind.Sequential)] struct Item { public IntPtr Name; public int Status; public double Value; }
+    [DllImport("pdh.dll")] static extern int PdhOpenQueryW(IntPtr source, IntPtr user, out IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhAddEnglishCounterW(IntPtr query, string path, IntPtr user, out IntPtr counter);
+    [DllImport("pdh.dll")] static extern int PdhCollectQueryData(IntPtr query);
+    [DllImport("pdh.dll")] static extern int PdhGetFormattedCounterArrayW(IntPtr counter, uint format, ref int size, out int count, IntPtr items);
+
+    // Abrir leva mais de meio segundo, então vai por fora da tela. Fica aberto até o launcher fechar.
+    static readonly Task<(IntPtr Query, IntPtr Counter)> Open = Task.Run(() =>
+        PdhOpenQueryW(0, 0, out var query) == 0 && PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", 0, out var counter) == 0 && PdhCollectQueryData(query) == 0 ? (query, counter) : default);
+
+    /// Porcentagem da placa mais ocupada, ou -1 enquanto não dá para saber.
+    public static int Busy()
+    {
+        if (!Open.IsCompletedSuccessfully || Open.Result is not { Query: not 0 } at || PdhCollectQueryData(at.Query) != 0) return -1;
+        const uint Double = 0x200;
+        int size = 0;
+        PdhGetFormattedCounterArrayW(at.Counter, Double, ref size, out _, 0);
+        if (size == 0) return -1;
+        var items = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (PdhGetFormattedCounterArrayW(at.Counter, Double, ref size, out var count, items) != 0) return -1;
+            return Top(Enumerable.Range(0, count).Select(i => Marshal.PtrToStructure<Item>(items + i * Marshal.SizeOf<Item>())).Where(i => i.Status is 0 or 1).Select(i => (Marshal.PtrToStringUni(i.Name)!, i.Value)));
+        }
+        finally { Marshal.FreeHGlobal(items); }
+    }
+
+    /// Cada linha é a parte de um programa em um motor da placa: "pid_12_luid_0x0_0x1_phys_0_eng_0_engtype_3D". Só o 3D conta; vídeo e cópia não seguram jogo.
+    public static int Top(IEnumerable<(string Name, double Value)> rows) =>
+        (int)Math.Round(Math.Min(100, rows.Where(r => r.Name.EndsWith("_3D")).GroupBy(r => r.Name[r.Name.IndexOf("luid")..], r => r.Value).Select(g => g.Sum()).DefaultIfEmpty(-1).Max()));
+}
 
 static class Stats
 {
@@ -43,11 +78,12 @@ static class Stats
         var cpu = span > 0 ? (int)Math.Round(100 - 100.0 * (idle - idleBefore) / span) : 0;
         (idleBefore, allBefore) = (idle, all);
         double free = Computer.AvailablePhysicalMemory / (double)(1 << 30), ram = Computer.TotalPhysicalMemory / (double)(1 << 30) - free;
-        if (Card.Value is 0) return new(cpu, ram, free, -1, -1, -1, -1);
+        var busy = Engines.Busy();
+        if (Card.Value is 0) return new(cpu, ram, free, busy, -1, -1, -1);
         nvmlDeviceGetUtilizationRates(Card.Value, out var use);
         nvmlDeviceGetTemperature(Card.Value, 0, out var heat);
         nvmlDeviceGetMemoryInfo(Card.Value, out var memory);
-        return new(cpu, ram, free, (int)use.Gpu, (int)heat, nvmlDeviceGetPowerUsage(Card.Value, out var mw) == 0 ? (int)(mw / 1000) : -1, memory.Used / (double)(1 << 30));
+        return new(cpu, ram, free, Math.Max((int)use.Gpu, busy), (int)heat, nvmlDeviceGetPowerUsage(Card.Value, out var mw) == 0 ? (int)(mw / 1000) : -1, memory.Used / (double)(1 << 30));
     }
 }
 
@@ -150,10 +186,11 @@ class Overlay : Layer
         var cells = new List<Cell> { new("FPS", fps), new("1%", new Part(s is { Low: > 0 } ? s.Low.ToString("0") : "--", "000", Ice)) };
         if (m.Gpu >= 0)
         {
-            var gpu = new List<Part> { new(m.Gpu + "%", "100%", Ice), new(m.GpuTemp + "°", "00°", Heat(m.GpuTemp, 78, 86)) };
+            var gpu = new List<Part> { new(m.Gpu + "%", "100%", Ice) };
+            if (m.GpuTemp >= 0) gpu.Add(new(m.GpuTemp + "°", "00°", Heat(m.GpuTemp, 78, 86)));
             if (m.Watts >= 0) gpu.Add(new(m.Watts + " W", "000 W", Fog));
             cells.Add(new("GPU", [.. gpu]));
-            cells.Add(new("VRAM", new Part(m.Vram.ToString("0.0", Br) + " GB", "00,0 GB", Ice)));
+            if (m.Vram >= 0) cells.Add(new("VRAM", new Part(m.Vram.ToString("0.0", Br) + " GB", "00,0 GB", Ice)));
         }
         cells.Add(s is { CpuTemp: > 0 } ? new("CPU", new(m.Cpu + "%", "100%", Ice), new(s.CpuTemp + "°", "000°", Heat(s.CpuTemp, 88, 96))) : new("CPU", new Part(m.Cpu + "%", "100%", Ice)));
         cells.Add(new("RAM", new Part(m.Ram.ToString("0.0", Br) + " GB", "00,0 GB", Ice)));
@@ -256,13 +293,13 @@ static class Turn
     }
 }
 
-/// Recado da bateria do controle por cima do jogo. Some sozinho.
+/// Recado por cima do jogo: bateria do controle, calor, memória ou tomada. Some sozinho.
 class Note : Layer
 {
     readonly System.Windows.Forms.Timer gone = new() { Interval = 7000 };
     public Note() => gone.Tick += (_, _) => { gone.Stop(); Hide(); };
 
-    public void Say(string text, IntPtr over)
+    public void Say(string text, IntPtr over, bool cell = false)
     {
         if (!Visible) Show();
         var screen = ScreenOf(over != 0 ? over : Handle);
@@ -276,10 +313,20 @@ class Note : Layer
             Panel(g, size, 12 * k, k);
             using var line = new Pen(Warm, 2.5f * k);
             using var fill = new SolidBrush(Warm);
-            float x = 32 * k, y = size.Height / 2f - 9 * k; // pilha quase vazia
-            g.DrawRectangle(line, x, y, 32 * k, 18 * k);
-            g.FillRectangle(fill, x + 34 * k, y + 5 * k, 4 * k, 8 * k);
-            g.FillRectangle(fill, x + 4 * k, y + 4 * k, 6 * k, 10 * k);
+            float x = 32 * k, y = size.Height / 2f - 9 * k;
+            if (cell) // pilha quase vazia
+            {
+                g.DrawRectangle(line, x, y, 32 * k, 18 * k);
+                g.FillRectangle(fill, x + 34 * k, y + 5 * k, 4 * k, 8 * k);
+                g.FillRectangle(fill, x + 4 * k, y + 4 * k, 6 * k, 10 * k);
+            }
+            else // atenção
+            {
+                line.LineJoin = LineJoin.Round;
+                g.DrawPolygon(line, [new PointF(x + 17 * k, y - 5 * k), new PointF(x + 34 * k, y + 23 * k), new PointF(x, y + 23 * k)]);
+                g.FillRectangle(fill, x + 15.5f * k, y + 5 * k, 3 * k, 8 * k);
+                g.FillRectangle(fill, x + 15.5f * k, y + 15 * k, 3 * k, 3 * k);
+            }
             using var ice = new SolidBrush(Ice);
             g.DrawString(text, font, ice, x + 48 * k, (size.Height - font.GetHeight(g)) / 2);
         }

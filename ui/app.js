@@ -315,7 +315,8 @@ const faultText = () => !faults ? '' : !faults.count ? 'O Windows não anotou ne
   : `O Windows anotou ${faults.count === 1 ? 'uma falha' : `${faults.count} falhas`} de disco nos últimos 30 dias, a última ${when(faults.last)}. Ele não diz qual foi o disco.`;
 const SHEETS = {
   perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
-    + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)],
+    + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)
+    + (S.battery.has ? part('<div class="name">Fora da tomada</div><p class="dim">Com o notebook na bateria, todos os jogos abrem com este perfil. O perfil escolhido em cada jogo não muda.</p>', seg('bateria', [{ v: '', label: 'Não trocar' }, ...S.profiles.map(x => ({ v: x.id, label: x.name }))], S.battery.profile)) : '')],
   partidas: matchSheet,
   analise: analysisSheet,
   arquivos: g => {
@@ -333,7 +334,8 @@ const SHEETS = {
         `<p class="dim">${S.savesTo ? `A segunda cópia, de todos os jogos, fica em ${esc(S.savesTo)}.` : 'Se este PC estragar, essas cópias se perdem junto. Dá para guardar uma segunda em outra pasta, como a do Google Drive.'}</p>
         <div class="row">${btn('savesTo', S.savesTo ? 'Trocar a segunda pasta' : 'Guardar em outra pasta também', 'btn', busy ? 'disabled' : '')}${S.savesTo ? btn('savesToOff', 'Parar a segunda cópia', 'btn quiet') : ''}</div>`)
       + part('<p class="dim">A capa é procurada na Steam por este nome. Se vier errada, corrija o nome.</p>', `<input type="text" id="name" aria-label="Nome do jogo" value="${esc(g.name)}" maxlength="80">`)
-      + part(`<p>Abre ${esc(g.exe)}${g.store ? `, pela ${g.store.startsWith('steam') ? 'Steam' : 'Epic'}` : ''}</p>`, g.direct ? `<p class="dim">Esse é o programa da Paradox. Dá para abrir o jogo direto, sem passar por ele.${S.gpu.name ? ' Assim o DLSS e o limite de FPS do driver também passam a valer.' : ''}</p>` : '', `<div class="row">${g.direct ? btn('direct', 'Abrir o jogo direto', 'btn', busy ? 'disabled' : '') : ''}${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)];
+      + part(`<p>Abre ${esc(g.exe)}${g.store ? `, pela ${g.store.startsWith('steam') ? 'Steam' : 'Epic'}` : ''}</p>`, g.direct ? `<p class="dim">Esse é o programa da Paradox. Dá para abrir o jogo direto, sem passar por ele.${S.gpu.name ? ' Assim o DLSS e o limite de FPS do driver também passam a valer.' : ''}</p>` : '', `<div class="row">${g.direct ? btn('direct', 'Abrir o jogo direto', 'btn', busy ? 'disabled' : '') : ''}${btn('exe', 'Trocar executável', 'btn', busy ? 'disabled' : '')}${btn('remove', 'Tirar da lista', 'btn quiet', busy ? 'disabled' : '')}</div>`)
+      + (g.store ? '' : part('<div class="name">Opções de abertura</div><p class="dim">Texto que o jogo recebe ao abrir, para quem já sabe o que quer. Cada jogo aceita as suas: em muitos feitos na Unreal, -dx11 troca para o DirectX 11.</p>', `<input type="text" id="args" aria-label="Opções de abertura" value="${esc(g.args)}" maxlength="300" spellcheck="false" placeholder="Nenhuma">`))];
   },
   shaders: g => ['Shaders', part(`<p>${newDriver(g) ? 'O driver de vídeo mudou desde a última vez, então o jogo vai recompilar os shaders ao abrir. ' : ''}O driver guarda ${gb(S.cache.bytes)} de shaders prontos, ${S.cache.unlimited ? 'sem limite de tamanho.' : 'e apaga os antigos quando enche.'}</p>`,
     '<p class="dim">Quem compila é o jogo ou o driver. Sem limite, nada precisa ser compilado de novo por falta de espaço.</p>',
@@ -519,6 +521,7 @@ function pass(step) {
 function choose(name, v) {
   if (name === 'cortes') return setCuts(game(), some(game(), PRESETS.find(([id]) => id === v)[2]));
   if (name === 'segurar') return act('padHold', { ms: +v });
+  if (name === 'bateria') return act('batteryProfile', { profile: v });
   if (name === 'big') return act('bigStart', { on: v === 'on' });
   if (name === 'fechado') return act('padAlways', { on: v === 'on' });
   if (name === 'perfil') { live[game().id] = {}; return act('useProfile', { game: game().id, profile: v }); }
@@ -549,6 +552,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const text = e.target.value?.trim();
+  if (e.target.id === 'args') { e.target.blur(); return act('args', { game: game().id, args: text }, text ? 'Vale na próxima vez que o jogo abrir.' : 'O jogo volta a abrir sem opções.'); }
   if (!text) return;
   e.target.blur();
   if (e.target.id === 'name') { const { icon } = art[game().id] ?? {}; art[game().id] = icon ? { icon } : {}; act('rename', { game: game().id, name: text }); }

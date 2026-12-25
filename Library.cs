@@ -33,6 +33,7 @@ class Game
     public long Played { get; set; } // segundos com o jogo na frente, somando todas as partidas
     public DateTime? LastPlayed { get; set; }
     public bool Favorite { get; set; }
+    public string Args { get; set; } = ""; // opções de abertura, como -dx11
     public string Store { get; set; } = ""; // endereço que pede à Steam ou à Epic para abrir o jogo
 }
 
@@ -48,6 +49,7 @@ class Config
     public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
     public bool Compares { get; set; } // já recebeu o perfil "Sem otimização"
     public bool Quiets { get; set; } // e o "Silencioso"
+    public string BatteryProfile { get; set; } = ""; // perfil fora da tomada; vazio não troca
     public string SavesTo { get; set; } = ""; // pasta da segunda cópia dos saves
     public Dictionary<uint, Speed> Speeds { get; set; } = []; // por número do disco
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
@@ -155,6 +157,9 @@ class Library
 
     public Game Find(string id) => C.Games.First(g => g.Id == id);
     public Profile ProfileOf(Game g) => C.Profiles.FirstOrDefault(p => p.Id == g.ProfileId) ?? C.Profiles[0];
+
+    /// O perfil com que o jogo abre agora: fora da tomada, o que a pessoa escolheu para isso.
+    public Profile ProfileNow(Game g, bool battery) => battery && C.Profiles.Find(p => p.Id == C.BatteryProfile) is { } low ? low : ProfileOf(g);
     public string SsdDir(Game g) => Path.Combine(C.SsdRoot, g.Id);
     public string RootOf(Game g) => g.Ssd == "pronta" ? SsdDir(g) : g.Root;
     public string ExePath(Game g) => Path.Combine(RootOf(g), g.Exe);
@@ -385,15 +390,15 @@ class Library
         return true;
     }
 
-    string[] CutsOf(Game g) => ProfileOf(g).Id == "puro" ? [] : [.. g.Cuts];
+    static string[] CutsOf(Game g, Profile p) => p.Id == "puro" ? [] : [.. g.Cuts];
 
     /// Quantos dos cortes em uso o jogador escolheu; o nível Mínimo pode ter posto mais um.
-    int Chosen(Game g, string[] cuts) => cuts.Intersect(CutsOf(g)).Count();
+    static int Chosen(Game g, string[] cuts) => cuts.Intersect(g.Cuts).Count();
 
     /// Devolve os ajustes originais dos jogos em que nada mais mexe neles. Com o HD desconectado, fica para quando o jogo abrir.
     public void SettleQuality()
     {
-        foreach (var g in C.Games.Where(g => Tuned(g) && Settings.Get(ProfileOf(g), "tune") == "0" && Settings.Get(ProfileOf(g), "shaders") != "on" && CutsOf(g).Length == 0).ToList())
+        foreach (var g in C.Games.Where(g => Tuned(g) && Settings.Get(ProfileOf(g), "tune") == "0" && Settings.Get(ProfileOf(g), "shaders") != "on" && CutsOf(g, ProfileOf(g)).Length == 0).ToList())
             try { RestoreQuality(g); } catch (Exception e) when (Unreachable(e)) { }
     }
 
@@ -419,7 +424,7 @@ class Library
         try
         {
             var recipe = goal == 0 ? null : Tuner.For(exe);
-            var cuts = CutsOf(g);
+            var cuts = CutsOf(g, p);
             var shaders = Settings.Get(p, "shaders") == "on";
             if (recipe is null && cuts.Length == 0 && !shaders)
             {
@@ -473,7 +478,7 @@ class Library
         {
             report("quality", "warn", (e is FileNotFoundException or DirectoryNotFoundException ? "O jogo ainda não criou o arquivo de ajustes. Ele abre como está, e na próxima vez o launcher ajusta"
                 : "Não deu para mudar a qualidade: " + e.Message.TrimEnd('.')) + ".");
-            return (false, [.. CutsOf(g).Where(c => c == Analysis.Screen)]);
+            return (false, [.. CutsOf(g, p).Where(c => c == Analysis.Screen)]);
         }
     }
 
@@ -539,12 +544,12 @@ class Library
 
     public async Task Play(Game g, Report report)
     {
-        var p = ProfileOf(g);
+        var p = ProfileNow(g, Ultra.OnBattery);
         var exe = ExePath(g);
         if (!await Drives.Answers(exe, 15000)) throw new InvalidOperationException($"O disco {exe[..2]} não está respondendo. Desconecte o cabo, espere 10 segundos e ligue de novo.");
         if (!await Task.Run(() => File.Exists(exe))) throw new InvalidOperationException($"Não achei {exe}. Conecte o HD ou aponte a nova pasta do jogo.");
         Vet(g);
-        report("files", "ok", g.Ssd == "pronta" ? "Abrindo da cópia no SSD" : "Abrindo de " + g.Root);
+        report("files", "ok", (p == ProfileOf(g) ? "" : $"Fora da tomada, com o perfil {p.Name}. ") + (g.Ssd == "pronta" ? "Abrindo da cópia no SSD" : "Abrindo de " + g.Root));
 
         var (tuned, cuts) = await Task.Run(() => Quality(g, p, exe, report));
         try
@@ -583,7 +588,7 @@ class Library
                 if (g.Store != "") Process.Start(new ProcessStartInfo(g.Store) { UseShellExecute = true })?.Dispose();
                 else
                 {
-                    using var first = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
+                    using var first = Process.Start(new ProcessStartInfo(exe, g.Args) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
                     if (first != null) open.Started(first.Id);
                 }
             }
@@ -629,7 +634,7 @@ class Library
             if (await Task.Run(() => Ultra.SlowOthers(RootOf(g), Path.GetFileNameWithoutExtension(exe))) is > 0 and var n) done.Add($"{n} programas em modo econômico");
             if (Ultra.LowMemory && await Task.Run(() => Ultra.FreeMemory(RootOf(g))) is var freed and > 300L << 20) done.Add($"{freed / (double)(1L << 30):0.0} GB de memória liberados");
         }
-        if (Ultra.OnBattery) missing.Add("o notebook está na bateria, ligue na tomada para ter o desempenho máximo");
+        if (Ultra.OnBattery && p == ProfileOf(g)) missing.Add("o notebook está na bateria, ligue na tomada para ter o desempenho máximo");
         var text = string.Join(", ", done.Concat(missing));
         report("system", missing.Count > 0 ? "warn" : "ok", text == "" ? "Pronto" : char.ToUpper(text[0]) + text[1..]);
     }
@@ -638,6 +643,7 @@ class Library
     (string Game, MatchLog Log, Tune? Tune, int Cap)? match;
     public IntPtr GameWindow { get; private set; }
     public Overlay? Stats { get; private set; }
+    public Action<string>? Tell; // recado por cima do jogo
 
     /// Pede para o jogo fechar, como no X da janela, e encerra à força em 8 s se ele não atender. Quem estava bem e parou de
     /// responder ao pedido está fechando e ganha até 30 s: o Cities leva 16 s, e cortar antes estraga o arquivo de ajustes dele.
@@ -738,8 +744,14 @@ class Library
         report("start", "live", "Jogo aberto" + note);
         using var overlay = Stats = Settings.Get(p, "ov") is var style && style != "off" ? new Overlay(style, Settings.Get(p, "ovpos"), () => Admin.Last, () => GameWindow, cap) : null;
         overlay?.Show();
+        var alarm = new Alarm();
         for (bool on; (on = Running()) || Coming(); await Second())
-            if (on) log.Add(Admin.Last, global::Stats.Read(), game.Front);
+        {
+            if (!on) continue;
+            var (now, helper) = (global::Stats.Read(), Admin.Last);
+            log.Add(helper, now, game.Front);
+            if (game.Front && alarm.Next(now, helper?.CpuTemp ?? 0, Ultra.OnBattery) is { } text) Tell?.Invoke(text);
+        }
         Stats = null;
         report("start", "ok", "Jogo fechado");
     }

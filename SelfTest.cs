@@ -215,7 +215,8 @@ static class SelfTest
         {
             using var ring = new HoldRing();
             using var note = new Note();
-            note.Say("A bateria do controle está baixa", 0);
+            note.Say("A bateria do controle está baixa", 0, true);
+            note.Say("O notebook saiu da tomada e vai render menos", gone);
             ring.Update(50, "teste", gone);
             using var stats = new Overlay("linha", "tc", () => null, () => gone);
             stats.Flip();
@@ -271,6 +272,9 @@ static class SelfTest
         Is(m.Stutters == 0.6, $"conta cada travada uma vez ({m.Stutters} por minuto)");
         Is(m is { Line.Length: 120, Span: 240 } && m.Line[0] == 100 && m.Line[^1] == 50 && m.Line.Count(x => x is null) is >= 18 and <= 21, "o gráfico começa no primeiro quadro e mostra as pausas");
         Is(m.Held == "gpu", "diz que a placa de vídeo segurou o FPS");
+        Is(Engines.Top([("pid_1_luid_0x0_0xA_phys_0_eng_0_engtype_3D", 61.2), ("pid_2_luid_0x0_0xA_phys_0_eng_0_engtype_3D", 30), ("pid_1_luid_0x0_0xB_phys_0_eng_0_engtype_3D", 40), ("pid_3_luid_0x0_0xA_phys_0_eng_5_engtype_VideoDecode", 99)]) == 91 && Engines.Top([]) == -1, "uso da placa: soma os programas no mesmo motor, sem contar vídeo");
+        List<string> Told(int seconds, Func<int, (Machine Pc, int Cpu, bool Battery)> at) { var alarm = new Alarm(); return [.. Enumerable.Range(0, seconds).Select(i => { var x = at(i); return alarm.Next(x.Pc, x.Cpu, x.Battery) is { } t ? $"{i} {t.Split(' ')[0]}" : null; }).OfType<string>()]; }
+        Is(Told(200, i => (Pc(.3, 88), 99, i > 5)).SequenceEqual(["6 O", "17 Só", "29 Placa", "59 Processador"]) && Told(200, i => (Pc(), 80, true)).Count == 0 && Told(200, i => (Pc(i % 9 == 0 ? 2 : .3, i % 29 == 0 ? 80 : 90), i % 50 == 0 ? 90 : 99, false)).Count == 0, "avisa uma vez de cada, um por vez, e não por um pico: " + string.Join(", ", Told(200, i => (Pc(.3, 88), 99, i > 5))));
         string Held(int cap, double fps, Machine pc) { var one = new MatchLog("x", cap); for (int i = 0; i < 70; i++) one.Add(fps > 0 ? Second(fps, fps) : null, pc, true); return one.Finish()!.Held; }
         Is(Held(60, 59.7, Pc()) == "limit" && Held(120, 70, Pc() with { Gpu = 60 }) == "other" && Held(120, 70, Pc() with { Gpu = 60, Cpu = 97 }) == "cpu" && Held(120, 0, Pc() with { Gpu = -1 }) == "" && Held(120, 70, Pc() with { Gpu = 89 }) == "",
             "quem segura o FPS: limite, processador, folga na placa ou sem como dizer");
@@ -517,6 +521,8 @@ static class SelfTest
         }
         finally { Ultra.RestoreOthers(); other.Kill(); }
 
+        for (int i = 0; i < 30 && Engines.Busy() < 0; i++) Thread.Sleep(100);
+        Is(Engines.Busy() is >= -1 and <= 100, $"lê o uso da placa pelo Windows ({Engines.Busy()}%)"); // o GitHub não tem placa: -1
         var m = Stats.Read();
         Is(m.Ram > 0 && (Library.Gpu().Name == "" || m.GpuTemp is > 0 and < 120), $"lê a máquina: {m}");
     }
