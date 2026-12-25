@@ -180,7 +180,7 @@ function front(g) {
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
   ${crowd?.apps.length && g.found && !busy ? `<div class="crowd"><p>Só ${gb(crowd.free)} de memória livre. Fechar o que não for usar ajuda o jogo.</p><div class="row">${crowd.apps.map(a => btn('closeApp', `Fechar ${esc(a.name)}<small>${gb(a.bytes)}</small>`, 'btn', `data-app="${esc(a.id)}"`)).join('')}</div></div>` : ''}
   <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', key(0) + ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}<p id="vet">${vetText()}</p>
-    <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button><button data-sheet="analise" class="btn">${ic('analise')}${g.cuts.length ? `Análise: ${g.cuts.length} ${g.cuts.length === 1 ? 'corte' : 'cortes'}` : 'Análise'}</button></div></div></div>${g.last ? recap(g.last) : ''}`;
+    <div class="profile"><span>Perfil</span><div class="row">${profiles(g, busy)}<button data-sheet="perfis" class="btn quiet">Editar</button><button data-sheet="analise" class="btn">${ic('analise')}${g.cuts.length ? `Análise: ${g.cuts.length} ${g.cuts.length === 1 ? 'corte' : 'cortes'}` : 'Análise'}</button><button data-act="favorite" class="btn quiet star" aria-pressed="${g.favorite}" aria-label="Favorito">${ic('star')}</button></div></div></div>${g.last ? recap(g) : ''}`;
 }
 
 const copying = g => S.job.kind === 'copy' && S.job.game === g.id;
@@ -251,7 +251,7 @@ function drawGames(g) {
     let b = blades.get(x.id);
     if (!b) { b = document.createElement('button'); b.className = 'blade'; b.dataset.game = x.id; blades.set(x.id, b); watch.observe(b); }
     const on = near.has(x.id) || x === g, c = on && cover(x), l = on && logo(x), i = c === false && on && icon(x), mark = running() === x ? 'Jogo aberto' : x.stuck ? 'HD sem resposta' : !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
-    const html = (c ? `<img class="pic" src="${c}" alt="">` : '') + `<span class="foot">${i ? `<img class="app" src="${i}" alt="">` : ''}${l ? `<img src="${l}" alt="">` : esc(x.name)}${mark ? `<span class="mark${x.found ? ' good' : ''}">${mark}</span>` : ''}</span>`;
+    const html = (c ? `<img class="pic" src="${c}" alt="">` : '') + (x.favorite ? ic('star') : '') + `<span class="foot">${i ? `<img class="app" src="${i}" alt="">` : ''}${l ? `<img src="${l}" alt="">` : esc(x.name)}${mark ? `<span class="mark${x.found ? ' good' : ''}">${mark}</span>` : ''}</span>`;
     if (b.html !== html) b.innerHTML = b.html = html;
     b.classList.toggle('off', !x.found);
     b.classList.toggle('wait', c === null);
@@ -420,6 +420,7 @@ const actions = {
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
   relocate: () => act('relocate', { game: game().id }),
   exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
+  favorite: () => act('favorite', { game: game().id }),
   direct: () => { delete art[game().id]?.icon; act('direct', { game: game().id }, 'Agora o jogo abre direto.'); },
   remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
   cache: () => act('cache', { on: !S.cache.unlimited }, S.cache.unlimited ? 'Limite padrão do driver de volta.' : 'O driver não apaga mais shaders antigos.'),

@@ -21,8 +21,8 @@ function curves(m, wide, tall, max) {
   return `<path class="band" d="${band}"/><path class="slow" d="${path(m.slow)}"/><path class="fps" d="${path(m.line)}"/>`;
 }
 
-const recap = m => `<button class="recap" data-sheet="partidas">${m.line.length ? `<svg viewBox="0 -2 150 40" aria-hidden="true">${curves(m, 150, 36, ceiling(m))}</svg>` : ''}
-  <span><small>Última partida, ${when(m.at)}</small><b>${m.fps ? `${num(m.fps)} FPS em ${span(m.seconds)}` : `${span(m.seconds)} de jogo`}</b></span></button>`;
+const recap = ({ last: m, played }) => `<button class="recap" data-sheet="partidas">${m.line.length ? `<svg viewBox="0 -2 150 40" aria-hidden="true">${curves(m, 150, 36, ceiling(m))}</svg>` : ''}
+  <span><small>Última partida, ${when(m.at)}${played > m.seconds + 60 ? `. No total, ${span(played)}` : ''}</small><b>${m.fps ? `${num(m.fps)} FPS em ${span(m.seconds)}` : `${span(m.seconds)} de jogo`}</b></span></button>`;
 
 const PLOT = { wide: 640, tall: 168, left: 34 };
 function plot(m) {
@@ -77,7 +77,7 @@ function matchSheet(g) {
   const fact = (name, text, warn) => `<li${warn ? ' class="warn"' : ''}><small>${name}</small><b>${text}</b></li>`;
   const at = when(m.at);
   return ['Partidas', part(`<p>${at[0].toUpperCase() + at.slice(1)}, ${span(m.seconds)} de jogo. Perfil ${esc(m.profile)}.</p>`,
-      `<ul class="facts">${m.fps ? fact('FPS médio', num(m.fps)) + fact('1% mais lento', num(m.low)) + fact('Travadas', `${num(m.stutters, 1)}/min`) : ''}${m.gpu > 0 ? fact('Placa, máx.', m.gpu + '°', m.gpu >= 86) : ''}${m.cpu ? fact('Processador, máx.', m.cpu + '°', m.cpu >= 96) : ''}${fact('Memória livre, mín.', num(m.free, 1) + ' GB', m.free < 1)}</ul>`,
+      `<ul class="facts">${m.fps ? fact('FPS médio', num(m.fps)) + fact('1% mais lento', num(m.low)) + fact('Travadas', `${num(m.stutters, 1)}/min`) : ''}${m.gpu > 0 ? fact('Placa, máx.', m.gpu + '°', m.gpu >= 86) : ''}${m.cpu ? fact('Processador, máx.', m.cpu + '°', m.cpu >= 96) : ''}${fact('Memória livre, mín.', num(m.free, 1) + ' GB', m.free < 1)}${fact('Total neste jogo', span(g.played))}</ul>`,
       m.line.length > 1 ? plot(m) : '')
     + (m === all[0] ? advice(m, g) : '')
     + byProfile(all)

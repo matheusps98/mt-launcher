@@ -27,6 +27,8 @@ class MatchLog(string profile)
         stutters += s.Ms.Count(ms => ms > 50);
     }
 
+    public int Playing => seconds.Count(s => s != null);
+
     public Match? Finish()
     {
         var played = seconds.OfType<(double Fps, double Low)>().ToList();

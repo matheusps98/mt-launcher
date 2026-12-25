@@ -30,6 +30,9 @@ class Game
     public List<string> Wrote { get; set; } = []; // ajustes do jogo que este launcher mudou
     public bool Seen { get; set; } // a análise já foi mostrada
     public uint Volume { get; set; } // número do disco de Root, para achá-lo se a letra mudar
+    public long Played { get; set; } // segundos com o jogo na frente, somando todas as partidas
+    public DateTime? LastPlayed { get; set; }
+    public bool Favorite { get; set; }
 }
 
 class Config
@@ -74,6 +77,9 @@ class Library
         Pc = new(Math.Round(Tuner.Vram(), 1), GpuGen);
         if (!C.Compares && C.Profiles.All(p => p.Id != "puro")) C.Profiles.Add(Settings.Plain());
         C.Compares = true;
+        // Quem já jogava antes de o tempo ser somado começa com o que o histórico guardou.
+        foreach (var g in C.Games.Where(g => g.LastPlayed == null && History.Of(g.Id).Count > 0))
+            (g.Played, g.LastPlayed) = (History.Of(g.Id).Sum(m => (long)m.Seconds), History.Of(g.Id)[0].At);
         if (C.RestorePlan != "") Ultra.RestoreAfterCrash();
         RestorePlan();
     }
@@ -83,6 +89,9 @@ class Library
         File.WriteAllText(File_ + ".tmp", JsonSerializer.Serialize(C, Json));
         File.Move(File_ + ".tmp", File_, true);
     }
+
+    /// A ordem da tela: favoritos, depois os jogados há menos tempo, depois os que ainda não foram abertos.
+    public static IEnumerable<Game> Sorted(IEnumerable<Game> games) => games.OrderByDescending(g => g.Favorite).ThenByDescending(g => g.LastPlayed);
 
     // ---- máquina ----
 
@@ -620,6 +629,11 @@ class Library
         RestorePlan();
         if (match is not { } played) return;
         match = null;
+        if (played.Log.Playing > 0 && C.Games.Find(g => g.Id == played.Game) is { } mine)
+        {
+            (mine.Played, mine.LastPlayed) = (mine.Played + played.Log.Playing, DateTime.Now);
+            Save();
+        }
         if (played.Log.Finish() is not { } done) return;
         History.Add(played.Game, done);
         if (played.Tune is not { } tune) return;

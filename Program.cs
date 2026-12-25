@@ -247,6 +247,7 @@ class Main : Form
                 using (var d = new OpenFileDialog { Filter = "Executável|*.exe", InitialDirectory = Path.GetDirectoryName(lib.ExePath(G())) })
                     if (d.ShowDialog(this) == DialogResult.OK) lib.SetExe(G(), d.FileName);
                 break;
+            case "favorite": G().Favorite = !G().Favorite; lib.Save(); break;
             case "direct":
                 Idle();
                 { var g = G(); if (await Task.Run(() => Library.Direct(lib.RootOf(g), lib.ExePath(g))) is { } straight) lib.SetExe(g, straight); }
@@ -406,7 +407,7 @@ class Main : Form
     bool shown; // a tela já recebeu a lista de jogos
     async Task<object> State()
     {
-        var games = lib.C.Games.Select(g => (g, exe: lib.ExePath(g))).ToList();
+        var games = Library.Sorted(lib.C.Games).Select(g => (g, exe: lib.ExePath(g))).ToList();
         var quiet = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // discos que não respondem
         await Task.WhenAll(games.SelectMany(x => new[] { x.exe, Path.Combine(x.g.Root, x.g.Exe) }).DistinctBy(Path.GetPathRoot).ToList().Select(async f => { if (!await Drives.Answers(f, shown ? Drives.Patience : Drives.Opening)) quiet.Add(Path.GetPathRoot(f)!); }));
         shown = true;
@@ -426,7 +427,7 @@ class Main : Form
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, pad = new { on = padOn, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

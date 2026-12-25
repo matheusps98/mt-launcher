@@ -50,6 +50,8 @@ p { max-width: 62ch; overflow-wrap: anywhere; } /* o caminho de uma pasta pode n
 .blade .foot .app { width: 52px; }
 .mark { color: var(--warn); font: 500 13px/1.3 var(--body); }
 .mark.good { color: var(--ok); }
+.blade > .ic { position: absolute; z-index: 1; top: 74px; right: 50%; width: 20px; height: 20px; margin-right: -10px; color: var(--warn); fill: var(--warn); transform: translateX(1.5vh) skewX(var(--unlean)); filter: drop-shadow(0 1px 4px #000c); }
+.btn.star[aria-pressed=true] { color: var(--warn); } .star[aria-pressed=true] .ic { fill: currentColor; }
 .blade.off .pic { filter: grayscale(1) brightness(.42); }
 .blade[aria-current=true] { width: var(--open); background: none; box-shadow: none; }
 .blade[aria-current=true] > * { opacity: 0; }

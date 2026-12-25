@@ -250,6 +250,10 @@ static class SelfTest
         Is(again.Count == 30 && again[0].Seconds == 134 && again[0].Line.SequenceEqual(m.Line), "guarda as 30 últimas partidas");
         File.WriteAllText(file, "{quebrado");
         Is(new History(file).Of("a").Count == 0 && File.Exists(file + ".ruim"), "histórico estragado não impede de abrir");
+
+        Game Named(string name, int? daysAgo = null, bool favorite = false) => new() { Name = name, LastPlayed = daysAgo is { } d ? DateTime.Now.AddDays(-d) : null, Favorite = favorite };
+        Is(string.Join(" ", Library.Sorted([Named("novo"), Named("velho", 9), Named("ontem", 1), Named("favorito", 30, true), Named("outro")]).Select(g => g.Name)) == "favorito ontem velho novo outro",
+            "favoritos primeiro, depois os jogados há menos tempo");
     }
 
     static void Quality(string tmp)
