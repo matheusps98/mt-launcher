@@ -17,6 +17,7 @@ class GameTree
     [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint what, int id);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr list, ref Entry entry);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr list, ref Entry entry);
+    [DllImport("psapi.dll")] static extern bool EnumProcesses([Out] int[] ids, int bytes, out int used);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr process, int flags, StringBuilder path, ref int size);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
@@ -40,7 +41,20 @@ class GameTree
 
     public GameTree(string root, string exe) => (this.root, this.exe) = (Path.TrimEndingDirectorySeparator(root) + "\\", exe);
 
-    public void Started(int id) => family.Add(first = id);
+    public void Started(int id) { family.Add(first = id); open = []; }
+
+    int[] open = []; // todos os programas abertos na última olhada
+    readonly int[] ids = new int[8192];
+
+    /// Só os números custam 300 vezes menos que a lista com nomes, e quase sempre nada mudou.
+    bool Changed()
+    {
+        if (!EnumProcesses(ids, ids.Length * 4, out var used)) return true;
+        var now = ids.AsSpan(0, used / 4);
+        if (now.SequenceEqual(open)) return false;
+        open = now.ToArray();
+        return true;
+    }
 
     static List<Entry> Snapshot()
     {
@@ -73,6 +87,7 @@ class GameTree
 
     public void Look()
     {
+        if (!Changed()) return;
         var all = Snapshot();
         paths = all.ToDictionary(e => e.Id, e => paths.TryGetValue(e.Id, out var known) ? known : PathIn(e));
         for (var grew = true; grew;) // a lista não vem na ordem de quem abriu quem

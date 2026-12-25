@@ -4,9 +4,10 @@ using System.Runtime.InteropServices;
 /// Um HD travado prende quem pergunta algo a ele, às vezes por minutos. Aqui a pergunta vai numa linha à parte e tem hora para acabar.
 static class Drives
 {
-    /// Quanto a tela espera por um disco. Um HD em repouso costuma acordar antes disso.
-    public const int Patience = 5000;
+    /// Quanto a tela espera por um disco. Um HD em repouso costuma acordar antes disso, mas na abertura do launcher a espera é menor: a tela aparece e se completa depois.
+    public const int Patience = 5000, Opening = 1500;
     static readonly Dictionary<string, (Task Ask, long At)> asked = new(StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<string> late = new(StringComparer.OrdinalIgnoreCase); // discos dados como parados
 
     /// Um disco que tinha passado da hora respondeu.
     public static event Action? Back;
@@ -21,12 +22,16 @@ static class Drives
             if (!asked.TryGetValue(root, out last) || last.Ask.IsCompleted) // uma pergunta por disco: insistir só encheria a fila dele
             {
                 asked[root] = last = (Task.Factory.StartNew(probe, TaskCreationOptions.LongRunning), Environment.TickCount64);
-                var at = last.At;
-                _ = last.Ask.ContinueWith(_ => { if (Environment.TickCount64 - at > Patience) Back?.Invoke(); }, TaskScheduler.Default);
+                _ = last.Ask.ContinueWith(_ => { bool was; lock (asked) was = late.Remove(root); if (was) Back?.Invoke(); }, TaskScheduler.Default);
             }
         var left = (int)Math.Max(0, ms - (Environment.TickCount64 - last.At));
         await Task.WhenAny(last.Ask, Task.Delay(left));
-        return last.Ask.IsCompleted;
+        lock (asked)
+        {
+            if (last.Ask.IsCompleted) return true;
+            late.Add(root);
+            return false;
+        }
     }
 
     /// O Windows anotou falhas de disco no último dia: conexão USB reiniciada (129), leitura refeita ou perdida (153 e 51), setor ruim (7) ou disco avisando que vai parar (52).

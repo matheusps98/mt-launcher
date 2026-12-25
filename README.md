@@ -37,7 +37,8 @@ Ao fechar o jogo, o launcher guarda uma cópia dos saves no próprio PC, para o 
 
 ## HD externo
 
-- Se o HD parar de responder, o launcher abre em 5 segundos mesmo assim, avisa qual disco é e libera os outros jogos.
+- Se o HD estiver em repouso ou parar de responder, o launcher abre em 2 segundos mesmo assim, avisa qual disco é, libera os outros jogos e se completa sozinho quando ele responde.
+- Ao abrir, avisa se o Windows anotou falhas de disco nas últimas 24 horas.
 - A conferência antecipada abre 4 arquivos por vez e para sozinha se o HD ficar 3 segundos sem andar.
 - Jogos com mais de 16 mil arquivos, como o God of War, ficam de fora dela: o antivírus esqueceria os primeiros antes do fim.
 
@@ -146,6 +147,7 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 - Os ajustes de driver exigem placa NVIDIA. Sem ela, o resto funciona.
 - Jogos de PC compilam os próprios shaders. Nenhum launcher faz isso por eles antes de abrir. O que dá para fazer, em Unreal 4 e 5, é pedir que o jogo crie os shaders no carregamento em vez de no meio da partida: Ajustes > Desempenho > Preparar shaders. Vem desligado, porque gasta mais memória e o carregamento demora mais.
 - FPS, temperatura do processador e ventoinhas exigem administrador. O instalador cria uma tarefa do Windows para isso, então ele não pergunta a cada jogo. Só um ajudante separado usa essa permissão; o launcher e os jogos rodam sem ela.
+- Com o jogo aberto, a tela do launcher dorme: de 413 MB de memória, ele fica com menos de 100 MB em uso. Voltar a ele acorda a tela.
 - O overlay não toca no jogo: conta os quadros pelos eventos do Windows. Em tela cheia exclusiva antiga ele pode não aparecer; use janela sem borda.
 - O controle das ventoinhas usa a interface da própria Dell. Em outras marcas, o resto do modo ultra funciona e as ventoinhas ficam por conta do notebook.
 - DLSS 5 é experimental. Fora das RTX 50, só age se o jogo tiver um mod de DLSS 5 instalado, e o FPS cai bastante.

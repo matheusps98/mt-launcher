@@ -397,11 +397,13 @@ class Main : Form
         return d.ShowDialog(this) == DialogResult.OK ? d.SelectedPath : null;
     }
 
+    bool shown; // a tela já recebeu a lista de jogos
     async Task<object> State()
     {
         var games = lib.C.Games.Select(g => (g, exe: lib.ExePath(g))).ToList();
         var quiet = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // discos que não respondem
-        await Task.WhenAll(games.SelectMany(x => new[] { x.exe, Path.Combine(x.g.Root, x.g.Exe) }).DistinctBy(Path.GetPathRoot).ToList().Select(async f => { if (!await Drives.Answers(f)) quiet.Add(Path.GetPathRoot(f)!); }));
+        await Task.WhenAll(games.SelectMany(x => new[] { x.exe, Path.Combine(x.g.Root, x.g.Exe) }).DistinctBy(Path.GetPathRoot).ToList().Select(async f => { if (!await Drives.Answers(f, shown ? Drives.Patience : Drives.Opening)) quiet.Add(Path.GetPathRoot(f)!); }));
+        shown = true;
         bool Stuck(string path) => quiet.Contains(Path.GetPathRoot(path)!);
         // Um HD parado pode levar segundos para responder, então nada disso roda na janela.
         var (seen, cache, unlimited, xbox, free) = await Task.Run(() => (

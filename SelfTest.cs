@@ -105,7 +105,6 @@ static class SelfTest
         Is(Drives.Answers(Path.Combine(hd, "a.bin")).Result && Drives.Answers(Path.Combine(hd, "nao-existe.exe")).Result, "disco que responde, com ou sem o arquivo");
         var clock = Stopwatch.StartNew();
         Is(!Drives.Answers("X", 200, () => hung.WaitOne()).Result && !Drives.Answers("X", 200, () => hung.WaitOne()).Result && clock.ElapsedMilliseconds < 1500, "disco travado não prende o launcher");
-        Thread.Sleep((int)Math.Max(0, Drives.Patience + 100 - clock.ElapsedMilliseconds));
         hung.Set();
         Is(woke.WaitOne(2000) && Drives.Answers("X", 200, () => { }).Result, "disco que volta a responder avisa a tela");
 
