@@ -13,7 +13,7 @@ const call = (m, a = {}) => new Promise((ok, no) => {
 });
 chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'step') return onStep(data);
-  if (data.ev === 'drives') return S && !S.job.kind && refresh();
+  if (data.ev === 'drives') return S && !S.job.kind && refresh().then(() => scan());
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); select(r.id); toast(`Finalizando ${r.name}`, true); } return; }
   if (data.ev === 'pad') { if (S) { S.pad.on = data.on; S.pad.charge = data.charge; draw(); } return; }
   if (data.ev === 'charge') { if (S) { S.pad.charge = data.charge; draw(); if (low() && !S.job.live) toast(`A bateria do controle está ${data.charge ? 'baixa' : 'acabando'}. Troque as pilhas ou ligue o cabo.`); } return; }
@@ -51,9 +51,33 @@ addEventListener('focus', count); // de volta ao launcher, algo pode ter sido ab
 let looked; // quando procurou versão nova
 async function look() { looked = Date.now(); newer = await call('newer'); drawNews(); }
 addEventListener('focus', () => { if (S && S.job.kind === '' && getting == null && Date.now() - looked > 6 * 36e5) look(); }); // o launcher pode ficar dias aberto
+const list = names => new Intl.ListFormat('pt-BR').format(names.length > 4 ? [...names.slice(0, 3), `mais ${names.length - 3}`] : names);
+let scanned = 0, scanning, again; // quando procurou jogos novos nas pastas, e se foi a pessoa que pediu
+async function scan(hand) {
+  if (S.job.kind || scanning) return;
+  scanned = Date.now();
+  scanning = hand;
+  drawNews();
+  const r = await call('scan').catch(e => hand && toast(e.message)); // sozinho, falha calado: a tela já avisa do disco
+  scanning = false;
+  drawNews();
+  if (!r) return;
+  clearTimeout(again);
+  if (r.arriving.length) again = setTimeout(scan, 6e4);
+  if (r.state) { S = r.state; draw(); return arrived(S.games.filter(g => r.added.includes(g.id)), hand && !S.job.kind && !modal()); } // a procura pode terminar com a pessoa já em outra coisa
+  if (!hand) return;
+  if (r.arriving.length) toast(`${list(r.arriving)} ainda ${r.arriving.length > 1 ? 'estão chegando ao disco. Entram' : 'está chegando ao disco. Entra'} na lista ao terminar.`, true);
+  else if (r.away.length) toast(`Não consegui ler ${list(r.away)}. Confira se o HD está conectado.`);
+  else if (!r.shelves.length) actions.add();
+  else toast(`Nenhum jogo novo em ${list(r.shelves)}.`, true);
+}
+addEventListener('focus', () => S && Date.now() - scanned > 3e4 && scan()); // de volta ao launcher, um jogo pode ter acabado de chegar
 let newer, getting; // versão nova no GitHub, e quanto dela já baixou
 function drawNews() {
-  const b = $('#news'), busy = getting != null;
+  const b = $('#news'), busy = getting != null, find = $('#scan');
+  find.hidden = !S.games.length || S.job.kind === 'play';
+  find.disabled = S.job.kind === 'copy';
+  find.textContent = scanning ? 'Procurando' : 'Atualizar lista';
   b.hidden = !newer || S.job.kind === 'play';
   b.disabled = busy;
   if (newer) b.textContent = busy ? getting < .99 ? `Baixando ${Math.floor(getting * 100)}%` : 'Instalando' : `${newer.auto ? 'Atualizar para' : 'Baixar'} ${newer.version}`;
@@ -138,7 +162,7 @@ function hints() {
   if (sheet) return [[[0], 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
   if (!g) return [[[0], 'Escolher pasta']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
-  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.sheet ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
+  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.act === 'scan' ? 'Atualizar lista' : on.sheet ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
   return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], [[8], S.big ? 'Sair do Big Picture' : 'Big Picture'], ...(r ? [[[16], `Segure para finalizar ${r.name}`]] : [])];
 }
 function drawHints() {
@@ -368,7 +392,7 @@ let byCell; // aberto por uma ficha da tela, e não pelo botão X
 function openSheet(name) {
   if (!$('#sheet').open) byCell = !!document.activeElement.closest('[data-sheet]');
   sheet = lastSheet = name;
-  if (name === 'analise') look(game());
+  if (name === 'analise') analyze(game());
   if (name === 'arquivos') call('faults').then(f => { faults = f; draw(); });
   drawSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
@@ -392,13 +416,20 @@ function onStep({ game: id, step, state, text, pct }) {
   const g = game();
   if (id !== g?.id) return;
   document.querySelectorAll(`[data-live="${step}"]`).forEach(e => e.textContent = text);
-  if ($('#sheet progress')) $('#sheet progress').value = pct;
+  if ($('#sheet progress[max]')) $('#sheet progress[max]').value = pct;
   if (playing()) drawArt(g, true);
   else if ($('#dock [data-sheet=arquivos] b')) $('#dock [data-sheet=arquivos] b').textContent = copied(g);
 }
 
 // ---- ações ----
+function arrived(fresh, show) {
+  if (!fresh.length) return;
+  if (show) select(fresh[0].id);
+  if (show && fresh.length === 1) openSheet('analise');
+  else toast(`${list(fresh.map(g => g.name))} ${fresh.length > 1 ? 'entraram' : 'entrou'} na lista. A análise aparece antes da primeira partida.`, true);
+}
 const actions = {
+  scan: () => scan(true),
   add: async () => {
     const old = new Set(S.games.map(g => g.id));
     stores = await call('stores');
@@ -407,15 +438,11 @@ const actions = {
     if (mine === undefined) return;
     await act(mine ? 'addStores' : 'add', {});
     if (mine) { stores = await call('stores'); draw(); }
-    const fresh = S.games.filter(g => !old.has(g.id));
-    if (!fresh.length) return;
-    select(fresh[0].id);
-    if (fresh.length === 1) openSheet('analise');
-    else toast(`${fresh.length} jogos adicionados. A análise de cada um aparece antes da primeira partida.`, true);
+    arrived(S.games.filter(g => !old.has(g.id)), true);
   },
   play: async () => {
     const r = running(), next = game();
-    if (next.fresh) return openSheet('analise'); // jogo novo: primeiro a análise, e de lá se joga
+    if (next.fresh && sheet !== 'analise') return openSheet('analise'); // jogo novo: primeiro a análise, e de lá se joga
     if (r) {
       if (!await ask(`Finalizar ${r.name} e abrir ${next.name}? O que não foi salvo em ${r.name} se perde.`, 'Finalizar e abrir')) return;
       swapping = true;
@@ -447,7 +474,7 @@ const actions = {
   speed: async () => { if (measuring) return; measuring = true; draw(); try { await act('speed', { game: game().id }); } finally { measuring = false; draw(); } },
   favorite: () => act('favorite', { game: game().id }),
   direct: () => { delete art[game().id]?.icon; act('direct', { game: game().id }, 'Agora o jogo abre direto.'); },
-  remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
+  remove: async () => { if (await ask(`Tirar ${game().name} da lista? Os arquivos do jogo ficam no HD, e ele só volta por Adicionar jogos.`, 'Tirar da lista')) { $('#sheet').close(); act('remove', { game: game().id }); } },
   cache: () => act('cache', { on: !S.cache.unlimited }, S.cache.unlimited ? 'Limite padrão do driver de volta.' : 'O driver não apaga mais shaders antigos.'),
   closeApp: async d => {
     $(`[data-app="${CSS.escape(d.app)}"]`).disabled = true;
@@ -586,7 +613,7 @@ function move(dx, dy) {
   for (const b of all) {
     const r = b.getBoundingClientRect(), [bx, by] = mid(r), along = (bx - x) * dx + (by - y) * dy;
     const gap = dy ? from.closest('.copies') || b.closest('.copies') ? 0 : Math.max(0, r.left - a.right, a.left - r.right) : Math.max(0, r.top - a.bottom, a.top - r.bottom);
-    if (b === from || along < 4 || (dx && gap) || (b.closest('#track') && (dy || from.closest('#track'))) || (dy && from.closest('.tabs') !== b.closest('.tabs'))) continue; // para cima e para baixo não troca de coluna
+    if (b === from || along < 4 || (dx && (gap || from.closest('#top') && !b.closest('#top'))) || (b.closest('#track') && (dy || from.closest('#track'))) || (dy && from.closest('.tabs') !== b.closest('.tabs'))) continue; // para cima e para baixo não troca de coluna
     const s = along + (dy ? gap * .3 + Math.abs(bx - x) * .05 : 0);
     if (s < score) [best, score] = [b, s];
   }
@@ -643,4 +670,4 @@ function poll(now) {
   }
 }
 
-(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); if (await call('failing')) toast('O Windows anotou falhas de disco nas últimas 24 horas. Se for o HD dos jogos, confira o cabo e a porta USB e guarde uma cópia do que importa.'); look(); stores = await call('stores'); draw(); })();
+(async () => { S = await call('state'); still = game()?.id; vet(); draw(); target()?.focus({ focusVisible: false, preventScroll: true }); requestAnimationFrame(poll); count(); scan(); if (await call('failing')) toast('O Windows anotou falhas de disco nas últimas 24 horas. Se for o HD dos jogos, confira o cabo e a porta USB e guarde uma cópia do que importa.'); look(); stores = await call('stores'); draw(); })();

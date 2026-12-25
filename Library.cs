@@ -43,6 +43,8 @@ record Speed(double Now, double Best, DateTime At, string Verdict);
 class Config
 {
     public List<Game> Games { get; set; } = [];
+    public List<string>? Shelves { get; set; } // pastas de jogos: cada subpasta nova delas entra na lista
+    public List<string> Dropped { get; set; } = []; // jogos tirados da lista, para a procura não os trazer de volta
     public List<Profile> Profiles { get; set; } = Settings.Defaults();
     public string SsdRoot { get; set; } = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "LauncherSSD");
     public bool BigStart { get; set; } // abrir já em Big Picture
@@ -67,7 +69,7 @@ class Library
     static readonly string File_ = Path.Combine(Data, "config.json");
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     static readonly EnumerationOptions Every = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-    public static readonly Regex NotGame = new("unins|setup|install|redist|crs-|crash|dotnet|dxweb|helper|touchup|cleanup|report|anticheat|battleye|prereq", RegexOptions.IgnoreCase);
+    public static readonly Regex NotGame = new("unins|setup|install|redist|crs-|crash(?!.?band)|dotnet|dxweb|helper|touchup|cleanup|report|anticheat|battleye|prereq", RegexOptions.IgnoreCase);
 
     public Config C;
     public readonly Art Art = new(ArtDir);
@@ -91,6 +93,8 @@ class Library
         // Quem já jogava antes de o tempo ser somado começa com o que o histórico guardou.
         foreach (var g in C.Games.Where(g => g.LastPlayed == null && History.Of(g.Id).Count > 0))
             (g.Played, g.LastPlayed) = (History.Of(g.Id).Sum(m => (long)m.Seconds), History.Of(g.Id)[0].At);
+        // Quem já tinha jogos: a pasta de onde saíram dois ou mais é uma pasta de jogos.
+        C.Shelves ??= [.. C.Games.Where(g => g.Store == "").GroupBy(g => Path.GetDirectoryName(g.Root) ?? "", StringComparer.OrdinalIgnoreCase).Where(p => p.Count() > 1 && !Mixed.Contains(p.Key, StringComparer.OrdinalIgnoreCase)).Select(p => p.Key)];
         if (C.RestorePlan != "") Ultra.RestoreAfterCrash();
         RestorePlan();
     }
@@ -185,14 +189,59 @@ class Library
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException) { return null; }
     }
 
+    HashSet<string> Known() => C.Games.Select(g => g.Root).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// Uma pasta com executável é um jogo; senão, cada subpasta é um jogo. Devolve quantos entraram.
     public async Task<int> Add(string folder)
     {
-        var known = C.Games.Select(g => g.Root).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var found = await Task.Run(() => Scan(folder, known));
-        C.Games.AddRange(found);
-        Save();
+        var known = Known();
+        var own = C.Shelves!.Contains(Path.GetDirectoryName(folder) ?? "", StringComparer.OrdinalIgnoreCase); // dentro de uma pasta de jogos, a pasta escolhida é um jogo
+        var (found, many) = await Task.Run(() => own ? (Scan([folder], known), false) : (Scan(folder, known), Many(folder, known)));
+        if (many && (found.Count > 0 || Holds(folder, known)) && !Mixed.Concat(C.Shelves!).Contains(folder, StringComparer.OrdinalIgnoreCase)) C.Shelves!.Add(folder);
+        Enter(found);
         return found.Count;
+    }
+
+    /// Põe na lista o que ainda não está: duas procuras podem achar o mesmo jogo.
+    List<Game> Enter(List<Game> found)
+    {
+        var known = Known();
+        List<Game> fresh = [.. found.Where(g => known.Add(g.Root))];
+        C.Games.AddRange(fresh);
+        C.Dropped.RemoveAll(p => known.Contains(p));
+        Save();
+        return fresh;
+    }
+
+    /// O que a procura achou: jogos que entraram, os que ainda estão chegando ao disco e as pastas que não deram para ler.
+    public record News(List<string> Added, List<string> Arriving, List<string> Away);
+    Task<News>? looking;
+
+    /// Procura jogos novos nas pastas de jogos. Uma procura por vez: quem pede no meio de uma recebe o resultado dela.
+    public Task<News> Refresh() => looking is { IsCompleted: false } ? looking : looking = LookAround();
+
+    async Task<News> LookAround()
+    {
+        var known = Known();
+        known.UnionWith(C.Dropped);
+        var shelves = C.Shelves!.Select(s => (Path: s, Probe: C.Games.Find(g => g.Root.StartsWith(s, StringComparison.OrdinalIgnoreCase)) is { } g ? Path.Combine(g.Root, g.Exe) : s)).ToList();
+        List<string> arriving = [], away = [], gone = [];
+        List<Game> found = [];
+        foreach (var (shelf, probe) in shelves)
+        {
+            if (!await Drives.Answers(probe) || !await Task.Run(() => Directory.Exists(shelf))) { away.Add(shelf); continue; }
+            found.AddRange(await Task.Run(() =>
+            {
+                known.UnionWith(Stores.All().Select(f => f.Root)); // esses entram por Adicionar jogos, para abrir pela loja
+                gone.AddRange(known.Where(p => p.StartsWith(shelf, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(p)));
+                var fresh = Subfolders(shelf).Where(r => !known.Contains(r) && !Holds(r, known)).ToLookup(Arriving);
+                arriving.AddRange(fresh[true].Select(r => Path.GetFileName(r)));
+                return Scan(fresh[false], known);
+            }));
+        }
+        // Tirado da lista e apagado do disco: se um dia voltar, é um jogo novo.
+        if (C.Dropped.RemoveAll(p => gone.Contains(p, StringComparer.OrdinalIgnoreCase)) > 0) Save();
+        return new([.. (found.Count > 0 ? Enter(found) : found).Select(g => g.Id)], arriving, away);
     }
 
     /// Jogos da Steam e da Epic que ainda não estão na lista.
@@ -211,24 +260,57 @@ class Library
         return found.Count;
     }
 
-    public static List<Game> Scan(string folder, HashSet<string> known)
+    /// Pastas com programas de todo tipo: nem toda subpasta nova delas é um jogo.
+    static readonly string[] Mixed = [Path.GetPathRoot(Environment.SystemDirectory)!, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)];
+    static readonly Regex Extras = new("^_|redist|directx", RegexOptions.IgnoreCase); // instaladores que vêm junto com os jogos
+    static readonly Regex Partial = new(@"\.(!qb|!ut|bc!|aria2)$", RegexOptions.IgnoreCase); // pedaços de um download
+    static readonly EnumerationOptions Readable = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+
+    static bool Holds(string dir, HashSet<string> known) => known.Any(k => k.StartsWith(Path.TrimEndingDirectorySeparator(dir) + "\\", StringComparison.OrdinalIgnoreCase));
+    static bool Many(string folder, HashSet<string> known) => Holds(folder, known) || Exes(folder, 0).Length == 0;
+    static IEnumerable<string> Subfolders(string folder) => new DirectoryInfo(folder).EnumerateDirectories("*", new EnumerationOptions()).Where(d => !Extras.IsMatch(d.Name)).Select(d => d.FullName); // sem as ocultas, como a Lixeira do disco
+
+    public static List<Game> Scan(string folder, HashSet<string> known) => Scan(Many(folder, known) ? Subfolders(folder) : [folder], known);
+
+    static List<Game> Scan(IEnumerable<string> roots, HashSet<string> known) =>
+        [.. from root in roots
+            where !known.Contains(root) && !Holds(root, known)
+            let exe = Pick(root)
+            where exe != null
+            select new Game { Name = new DirectoryInfo(root).Name, Root = root, Exe = Path.GetRelativePath(root, exe), Size = SizeOf(root) }];
+
+    /// Ainda sendo copiado, baixado ou extraído: entrar agora guardaria o tamanho e talvez o executável errados.
+    public static bool Arriving(string root)
     {
-        var roots = Exes(folder, 0).Length > 0 ? [folder] : Directory.GetDirectories(folder);
-        return [.. from root in roots
-                   where !known.Contains(root)
-                   let exe = Pick(root)
-                   where exe != null
-                   select new Game { Name = new DirectoryInfo(root).Name, Root = root, Exe = Path.GetRelativePath(root, exe), Size = SizeOf(root) }];
+        var now = DateTime.UtcNow;
+        (FileInfo? File, DateTime At) last = default;
+        foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", Readable))
+        {
+            if (Partial.IsMatch(f.Name)) return true;
+            var at = f.CreationTimeUtc > f.LastWriteTimeUtc ? f.CreationTimeUtc : f.LastWriteTimeUtc;
+            if (at > last.At && at <= now) last = (f, at);
+        }
+        if (last.File is null) return false;
+        if (now - last.At < TimeSpan.FromSeconds(30)) return true;
+        if (now - last.At > TimeSpan.FromHours(1)) return false; // nenhum arquivo leva tanto, e abrir um grande faz o antivírus conferi-lo
+        try { using var h = File.OpenHandle(last.File.FullName, share: FileShare.Read); return false; } // um arquivo grande leva minutos: enquanto alguém grava nele, esta abertura falha
+        catch (IOException) { return true; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
-    static long SizeOf(string root) => new DirectoryInfo(root).EnumerateFiles("*", Every).Sum(f => f.Length);
+    static long SizeOf(string root) => new DirectoryInfo(root).EnumerateFiles("*", Readable).Sum(f => f.Length);
 
     public async Task Relocate(Game g, string folder)
     {
         var (exe, size) = await Task.Run(() => (File.Exists(Path.Combine(folder, g.Exe)) ? Path.Combine(folder, g.Exe) : Pick(folder), SizeOf(folder)));
         if (exe is null) throw new InvalidOperationException("Não achei um executável de jogo nessa pasta.");
         Forget(g);
-        if (!folder.Equals(g.Root, StringComparison.OrdinalIgnoreCase)) g.Store = ""; // a loja só conhece a pasta dela
+        if (!folder.Equals(g.Root, StringComparison.OrdinalIgnoreCase))
+        {
+            g.Store = ""; // a loja só conhece a pasta dela
+            C.Dropped.Add(g.Root); // a pasta antiga, se ainda existir, é o mesmo jogo
+            C.Dropped.RemoveAll(p => p.Equals(folder, StringComparison.OrdinalIgnoreCase));
+        }
         (g.Root, g.Exe, g.Size) = (folder, Path.GetRelativePath(folder, exe), size);
         Save();
     }
@@ -244,13 +326,18 @@ class Library
         }).Where(x => x.At != null).Select(x => (x.Game, At: x.At!, Volume: Drives.Serial(x.At!))).ToList());
         string? letter = null;
         var changed = false;
+        var moves = new Dictionary<char, char>();
         foreach (var (g, at, volume) in looked)
         {
             if (g.Volume != volume) (g.Volume, changed) = (volume, true);
             if (at.StartsWith(g.Root[..1], StringComparison.OrdinalIgnoreCase)) continue;
             SetGpuPref(g, false); // esse ajuste do Windows é pelo caminho; Jogar grava de novo no novo
+            moves[char.ToUpperInvariant(g.Root[0])] = at[0];
             (g.Root, letter) = (at[..3] + g.Root[3..], at[..2]);
         }
+        foreach (var list in new[] { C.Shelves!, C.Dropped })
+            for (var i = 0; i < list.Count; i++)
+                if (moves.TryGetValue(char.ToUpperInvariant(list[i][0]), out var to)) list[i] = to + list[i][1..];
         if (changed || letter != null) Save();
         return letter;
     }
@@ -274,6 +361,7 @@ class Library
         History.Forget(g.Id);
         Reads.Forget(g);
         C.Games.Remove(g);
+        C.Dropped.Add(g.Root);
         Save();
     }
 

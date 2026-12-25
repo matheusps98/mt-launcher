@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 
 /// MTLauncher.exe --selftest: sai com 0 se tudo passar.
 static class SelfTest
@@ -14,11 +15,19 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Profiles(); Copy(tmp); Scan(tmp); SaveCopies(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
+        try { Page(); Profiles(); Copy(tmp); Scan(tmp); SaveCopies(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
         return failed == 0 ? 0 : 1;
+    }
+
+    /// Os arquivos da tela dividem os mesmos nomes: com um repetido, o último vale no lugar do outro, sem erro nenhum.
+    static void Page()
+    {
+        var names = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "ui"), "*.js").SelectMany(File.ReadLines)
+            .Select(line => Regex.Match(line, @"^(?:async )?(?:function|const|let) (\w+)").Groups[1].Value).Where(n => n != "").ToList();
+        Is(names.Count > 50 && names.Distinct().Count() == names.Count, "tela: nenhum nome repetido entre os arquivos " + string.Join(", ", names.GroupBy(n => n).Where(n => n.Count() > 1).Select(n => n.Key)));
     }
 
     static void Profiles()
@@ -150,6 +159,22 @@ static class SelfTest
         var found = Library.Scan(lib, []).OrderBy(g => g.Name).ToList();
         Is(found.Count == 2 && found[1].Exe == @"bin\Um.exe", "acha um jogo por subpasta e ignora instaladores");
         Is(Library.Scan(Path.Combine(lib, "Dois"), []).Single().Name == "Dois", "aceita a pasta do próprio jogo");
+
+        // procura de jogos novos na mesma pasta
+        HashSet<string> mine = new([Path.Combine(lib, "Um")], StringComparer.OrdinalIgnoreCase);
+        Exe(@"_CommonRedist\oalinst.exe", 900); Exe(@"solto.exe", 900); Exe(@"Crash Bandicoot\CrashBandicoot.exe", 10); Exe(@"Oculta\Oculta.exe", 10);
+        new DirectoryInfo(Path.Combine(lib, "Oculta")).Attributes |= FileAttributes.Hidden;
+        Is(Library.Scan(lib, mine).Select(g => g.Name).Order().SequenceEqual(["Crash Bandicoot", "Dois"]), "na pasta que já tem jogos da lista, acha só os novos, sem instaladores nem pastas ocultas");
+        Is(Library.Scan(tmp, mine).All(g => g.Name != "jogos"), "não confunde a pasta dos jogos com um jogo");
+        var dois = Path.Combine(lib, "Dois");
+        var fresh = Library.Arriving(dois);
+        void Age(string f) { File.SetCreationTimeUtc(f, DateTime.UtcNow.AddMinutes(-9)); File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-9)); }
+        Age(Path.Combine(dois, "Dois.exe"));
+        var still = Library.Arriving(dois);
+        using (File.Open(Path.Combine(dois, "Dois.exe"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) Is(fresh && !still && Library.Arriving(dois), "espera o jogo que ainda está sendo copiado");
+        File.WriteAllText(Path.Combine(dois, "dados.pak.!qB"), ""); Age(Path.Combine(dois, "dados.pak.!qB"));
+        Is(Library.Arriving(dois), "espera o jogo que ainda está sendo baixado");
+        File.Delete(Path.Combine(dois, "dados.pak.!qB")); File.Delete(Path.Combine(lib, "solto.exe"));
 
         // Steam e Epic: as anotações que cada uma deixa no disco
         string steam = Path.Combine(tmp, "Steam"), other = Path.Combine(tmp, "Outro disco"), epic = Path.Combine(tmp, "Epic");

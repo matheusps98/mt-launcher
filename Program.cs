@@ -245,6 +245,10 @@ class Main : Form
                 if (PickFolder("Escolha a pasta onde ficam seus jogos") is { } folder && await lib.Add(folder) == 0)
                     throw new InvalidOperationException("Não achei jogos novos nessa pasta.");
                 break;
+            case "scan":
+                if (job != null) return null;
+                var news = await lib.Refresh();
+                return new { news.Added, news.Arriving, news.Away, lib.C.Shelves, State = news.Added.Count > 0 ? await State() : null };
             case "stores": return (await Task.Run(lib.InStores)).Select(f => new { f.From, f.Name });
             case "addStores":
                 if (await lib.AddStores() == 0) throw new InvalidOperationException("Não achei o executável desses jogos. Adicione pela pasta.");

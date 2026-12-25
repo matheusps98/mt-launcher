@@ -25,7 +25,9 @@ Com menos de 6 GB de memória livre, a tela mostra quais programas mais ocupam e
 
 Jogos da Paradox, como Cities: Skylines II, podem abrir direto, sem o programa da loja: jogos novos já entram assim, e nos que estão na lista o botão fica em Este jogo > Abrir o jogo direto. Só testei com o Cities, e uma cópia da Steam pode pedir para abrir por ela.
 
-Jogos instalados pela Steam e pela Epic são achados sozinhos: o botão Adicionar jogos mostra quais são e pergunta se você quer colocar na lista. Eles abrem pela própria loja, então não têm cópia para o SSD. Isso só foi testado com lojas falsas, montadas para o teste.
+Jogos novos entram sozinhos na lista. O launcher guarda a pasta onde seus jogos ficam e procura subpastas novas nela ao abrir, ao voltar para a janela e quando o HD é conectado. O botão Atualizar lista, no topo, faz isso na hora. Um jogo que ainda está sendo copiado, baixado ou extraído só entra ao terminar, e um que você tirou da lista só volta por Adicionar jogos.
+
+Jogos instalados pela Steam e pela Epic são achados à parte: o botão Adicionar jogos mostra quais são e pergunta se você quer colocar na lista. Eles abrem pela própria loja, então não têm cópia para o SSD. Isso só foi testado com lojas falsas, montadas para o teste.
 
 Os favoritos ficam na frente, seguidos dos jogos abertos há menos tempo.
 

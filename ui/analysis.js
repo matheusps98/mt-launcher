@@ -6,7 +6,7 @@ const TIERS = [, ['Quase não muda a imagem', 'Pode ligar sem medo.'], ['Muda um
 const PRESETS = [['nada', 'Nada', () => false], ['leve', 'Sem perder imagem', c => c.cost === 1], ['fraco', 'PC fraco', c => c.cost <= 2 || c.id === 'screen'], ['massa', 'Massa de modelar', () => true]];
 const some = (g, pick) => S.cuts.filter(c => found[g.id]?.cuts?.includes(c.id) && pick(c)).map(c => c.id);
 
-async function look(g) {
+async function analyze(g) {
   g.fresh = false;
   try { found[g.id] = await call('analyze', { game: g.id }); } catch (e) { found[g.id] = { error: e.message }; }
   if (sheet === 'analise') draw();
@@ -18,7 +18,8 @@ function analysisSheet(g) {
   const f = found[g.id], fact = (name, text) => `<li><small>${name}</small><b>${text}</b></li>`;
   const go = btn('play', ic('play') + 'Jogar', 'btn go', !g.found || S.job.kind === 'copy' || running() === g ? 'disabled' : '');
   if (f?.error) return ['Análise', part(`<p class="locked">${esc(f.error)}</p>`, go)];
-  if (!f) return ['Análise', part(`<p>Olhando a pasta de ${esc(g.name)}.</p><p class="dim">Num HD externo isso pode levar alguns segundos.</p>`, go)];
+  if (!f) return ['Análise', part(`<p>Analisando ${esc(g.name)}</p><progress></progress><p class="dim">O launcher olha a pasta do jogo para saber o que dá para tirar dele. Num HD externo, isso leva alguns segundos.</p>`,
+    `<div class="row">${btn('', 'Analisando', 'btn go', 'disabled')}${g.found ? btn('play', 'Jogar sem esperar', 'btn quiet') : ''}</div>`)];
   const can = S.cuts.filter(c => f.cuts.includes(c.id)), cant = S.cuts.filter(c => !f.cuts.includes(c.id)), on = can.filter(c => g.cuts.includes(c.id));
   const strong = f.vram >= 3, tip = strong ? 'leve' : 'fraco', same = pick => { const want = some(g, pick); return want.length === on.length && want.every(id => g.cuts.includes(id)); };
   const presets = PRESETS.filter(([id, , pick], i) => id === 'nada' || some(g, pick).length && (id !== 'massa' || some(g, pick).join() !== some(g, PRESETS[i - 1][2]).join())).map(([id, name]) => ({ v: id, label: name + (id === tip ? ' (sugerido)' : '') }));
