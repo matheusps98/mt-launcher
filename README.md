@@ -10,24 +10,30 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 
 ## O que ele faz ao apertar Jogar
 
-- **Perfis:** Mais FPS, Equilibrado, Mais qualidade e Sem otimização, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
+- **Perfis:** Mais FPS, Equilibrado, Mais qualidade, Silencioso (ventoinhas no automático e até 60 FPS) e Sem otimização, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
 - **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War e Batman: Arkham Knight.
 - **Análise e cortes para PC fraco:** antes da primeira partida, o launcher olha o jogo e mostra o que dá para tirar da imagem, da profundidade de campo aos personagens de massinha.
 - **Pré-carga:** aprende quais arquivos o jogo usa para abrir e, da segunda vez em diante, lê esses arquivos do HD na frente dele, sem fazer você esperar. O ganho é pequeno: num HD USB, com nada na memória, o God of War chegou ao menu em 70 e 71 s, contra 74, 75 e 76 s sem ela. No Batman, mesmo com tudo já na memória, o ganho não passou de 4 s.
 - **Conferência antecipada:** alguns jogos passam por milhares de arquivos ao abrir, e o antivírus do Windows confere cada um. Num HD isso vira uma parada longa. Com o jogo escolhido na tela, o launcher já vai abrindo esses arquivos, para o antivírus terminar antes. Os números estão mais abaixo.
 - **Shaders:** avisa quando um driver novo vai forçar a recompilação, pode tirar o limite do cache do driver e, em jogos Unreal 4 e 5, pede que os shaders sejam criados no carregamento.
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico, memória devolvida por eles quando sobra pouca e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
-- **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde.
+- **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde. O nome em azul é quem está segurando o FPS.
 
 Com menos de 6 GB de memória livre, a tela mostra quais programas mais ocupam espaço e oferece fechá-los pela janela deles. Se houver algo por salvar, o programa pergunta.
 
 Jogos da Paradox, como Cities: Skylines II, podem abrir direto, sem o programa da loja: jogos novos já entram assim, e nos que estão na lista o botão fica em Este jogo > Abrir o jogo direto. Só testei com o Cities, e uma cópia da Steam pode pedir para abrir por ela.
+
+Jogos instalados pela Steam e pela Epic são achados sozinhos: o botão Adicionar jogos mostra quais são e pergunta se você quer colocar na lista. Eles abrem pela própria loja, então não têm cópia para o SSD. Isso só foi testado com lojas falsas, montadas para o teste.
+
+Os favoritos ficam na frente, seguidos dos jogos abertos há menos tempo.
 
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
 
 ## Ao fechar o jogo
 
 O relatório da partida abre sozinho: FPS médio, 1% mais lento, travadas, temperaturas e memória livre, com um gráfico do começo ao fim e o que dá para melhorar. A ficha Partidas guarda as 30 últimas de cada jogo e compara os perfis. Conta só o tempo com o jogo na frente, e partidas com menos de um minuto ficam de fora.
+
+Também diz quem segurou o FPS: a placa de vídeo, o processador, o limite escolhido ou algo fora da placa. O uso da placa só é lido em placas NVIDIA. O tempo total de cada jogo é somado a cada partida.
 
 ## Cópia dos saves
 
@@ -36,11 +42,13 @@ Ao fechar o jogo, o launcher guarda uma cópia dos saves no próprio PC, para o 
 - São procurados na pasta do jogo e nas pastas do usuário com o nome dele (Documentos, Jogos Salvos e AppData). Se o jogo guarda em uma pasta com outro nome, o launcher não acha e avisa quando você aperta Copiar agora.
 - Saves que somam mais de 1 GB não são copiados.
 - Tirar o jogo da lista não apaga as cópias. Elas ficam em `%LOCALAPPDATA%\MT Launcher\saves`.
+- Dá para guardar uma segunda cópia em outra pasta, como a do Google Drive. Num PC novo, ao escolher a mesma pasta, as cópias voltam para a lista dos jogos com o mesmo nome.
 
 ## HD externo
 
 - Se o HD estiver em repouso ou parar de responder, o launcher abre em 2 segundos mesmo assim, avisa qual disco é, libera os outros jogos e se completa sozinho quando ele responde.
 - Ao abrir, avisa se o Windows anotou falhas de disco nas últimas 24 horas.
+- Em Este jogo > Disco, mede a velocidade de leitura (3 segundos, um pedaço por vez) e conta as falhas dos últimos 30 dias. O Windows não diz qual disco falhou.
 - Se o HD voltar com outra letra (E: virou F:, por exemplo), o launcher reconhece o mesmo disco e continua abrindo os jogos, com perfis, cortes e cópias de saves.
 - A conferência antecipada abre 4 arquivos por vez e para sozinha se o HD ficar 3 segundos sem andar.
 - Jogos com mais de 16 mil arquivos, como o God of War, ficam de fora dela: o antivírus esqueceria os primeiros antes do fim.
@@ -142,6 +150,7 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 
 - Finalizar um jogo perde o que não foi salvo nele. O launcher espera até 30 segundos se o jogo estiver ocupado fechando, para não cortar os ajustes pela metade; se ele não atender ou já estiver travado, encerra em 8.
 - O controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando. Dá para trocar para 3 segundos em Ajustes > Controle.
+- A carga da bateria aparece na ficha Controle, em quatro níveis (o Windows não informa a porcentagem), com aviso quando fica baixa, inclusive durante o jogo.
 - No Windows, o botão Xbox também abre a Game Bar. Se atrapalhar, desligue isso nos ajustes dela.
 - Com o launcher fechado, só segurar o botão Xbox funciona, e só se você ligar isso em Ajustes > Controle > Com o launcher fechado.
 

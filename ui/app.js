@@ -134,7 +134,7 @@ const key = i => `<svg class="key" data-b="${i}" viewBox="${i === 4 || i === 5 ?
 // o que cada botão faz agora: muda com a tela e com o que está em foco
 function hints() {
   const g = game(), f = document.activeElement, r = running();
-  if ($('#ask').open) return [[[0], f?.value === 'no' ? 'Voltar' : $('#ask [value=yes]').textContent], [[1], 'Voltar']];
+  if ($('#ask').open) return [[[0], $(`#ask [value=${f?.value === 'no' ? 'no' : 'yes'}]`).textContent], [[1], 'Voltar']];
   if (sheet) return [[[0], 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
   if (!g) return [[[0], 'Escolher pasta']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
