@@ -17,7 +17,9 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 - **Conferência antecipada:** alguns jogos passam por milhares de arquivos ao abrir, e o antivírus do Windows confere cada um. Num HD isso vira uma parada longa. Com o jogo escolhido na tela, o launcher já vai abrindo esses arquivos, para o antivírus terminar antes. Os números estão mais abaixo.
 - **Shaders:** avisa quando um driver novo vai forçar a recompilação, pode tirar o limite do cache do driver e, em jogos Unreal 4 e 5, pede que os shaders sejam criados no carregamento.
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico, memória devolvida por eles quando sobra pouca e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
-- **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde. O nome em azul é quem está segurando o FPS.
+- **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde. O nome em azul é quem está segurando o FPS. Sem placa NVIDIA, da placa aparece só o uso.
+- **Avisos durante o jogo:** uma vez por partida, quando sobra menos de 0,5 GB de memória, quando a placa ou o processador esquentam demais e quando o notebook sai da tomada. A temperatura da placa só é lida em NVIDIA, e a do processador precisa da permissão de administrador.
+- **Fora da tomada:** em Perfis, dá para escolher um perfil que entra sozinho quando o notebook está na bateria.
 
 Com menos de 6 GB de memória livre, a tela mostra quais programas mais ocupam espaço e oferece fechá-los pela janela deles. Se houver algo por salvar, o programa pergunta.
 
@@ -27,13 +29,15 @@ Jogos instalados pela Steam e pela Epic são achados sozinhos: o botão Adiciona
 
 Os favoritos ficam na frente, seguidos dos jogos abertos há menos tempo.
 
+Em Este jogo > Opções de abertura, dá para passar texto ao jogo, como -dx11. Jogos da Steam e da Epic não têm esse campo aqui: use o da loja.
+
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
 
 ## Ao fechar o jogo
 
 O relatório da partida abre sozinho: FPS médio, 1% mais lento, travadas, temperaturas e memória livre, com um gráfico do começo ao fim e o que dá para melhorar. A ficha Partidas guarda as 30 últimas de cada jogo e compara os perfis. Conta só o tempo com o jogo na frente, e partidas com menos de um minuto ficam de fora.
 
-Também diz quem segurou o FPS: a placa de vídeo, o processador, o limite escolhido ou algo fora da placa. O uso da placa só é lido em placas NVIDIA. O tempo total de cada jogo é somado a cada partida.
+Também diz quem segurou o FPS: a placa de vídeo, o processador, o limite escolhido ou algo fora da placa. Vale para placas NVIDIA, Intel e AMD; o contador usado nas duas últimas foi conferido numa Intel UHD, e em AMD não foi testado. O tempo total de cada jogo é somado a cada partida.
 
 ## Cópia dos saves
 
