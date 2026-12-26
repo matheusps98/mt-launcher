@@ -368,9 +368,9 @@ const SHEETS = {
   controle: () => {
     const p = padOn(), combo = (keys, text) => `<li><span>${keys.map(key).join('')}</span>${text}</li>`;
     return ['Controle', part(PADSVG, `<div class="row"><p>${p ? `${padText()}. Aperte os botões: o desenho acompanha.` : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'} <b id="lastKey" aria-live="polite"></b></p>${p ? btn('rumble', 'Testar vibração') : ''}</div>`)
-      + part('<div class="name">Segurar o botão Xbox</div><p class="dim">De dentro de qualquer programa, fecha o jogo aberto e traz o launcher. O controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando.</p>',
-        seg('segurar', [{ v: '3000', label: '3 segundos' }, { v: '5000', label: '5 segundos' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
-      + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16, 9], 'Alternar entre o jogo e o launcher')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>
+      + part('<div class="name">Botão Xbox</div><p class="dim">Um toque vai do jogo para o launcher, e outro volta ao jogo. Segurar fecha o jogo aberto e traz o launcher: o controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando.</p>',
+        seg('segurar', [{ v: '3000', label: 'Segurar 3 s' }, { v: '5000', label: 'Segurar 5 s' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
+      + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16], 'Ir ao launcher ou voltar ao jogo, com um toque')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>
         <p class="dim">No Windows, o botão Xbox também abre a Game Bar. Se ela atrapalhar, desligue o botão nos ajustes dela.</p>${btn('gamebar', 'Ajustes da Game Bar', 'btn quiet')}`)
       + part('<div class="name">Big Picture</div><p class="dim">Tela cheia ampliada, para usar de longe. Entra e sai pelo botão Exibir do controle ou F11. Segurar o botão Xbox sempre abre assim.</p>',
         seg('big', [{ v: 'off', label: 'Só quando eu pedir' }, { v: 'on', label: 'Sempre ao abrir' }], S.bigStart ? 'on' : 'off'))
@@ -540,7 +540,7 @@ function select(id) {
   draw();
 }
 function pass(step) {
-  const next = S.games[S.games.indexOf(game()) + step];
+  const next = S?.games[S.games.indexOf(game()) + step]; // rolar antes de a lista chegar não faz nada
   if (!next || playing()) return;
   select(next.id);
   if (document.activeElement.closest('#track')) $(`[data-game="${next.id}"]`).focus({ preventScroll: true });

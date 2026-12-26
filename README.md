@@ -149,13 +149,13 @@ O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os 
 | Atalho | Em qualquer programa, com o launcher aberto |
 |---|---|
 | Segurar Xbox por 5 s | Finaliza o jogo aberto, sem perguntar, e abre o launcher em Big Picture |
-| Xbox + Menu | Alterna entre o jogo e o launcher |
+| Tocar no Xbox, ou Xbox + Menu | Alterna entre o jogo e o launcher |
 | Xbox + Y | Mostra ou esconde as estatísticas |
 | Xbox + X | Tira ou devolve o som |
 | Xbox + direcional para cima ou para baixo | Volume |
 
 - Finalizar um jogo perde o que não foi salvo nele. O launcher espera até 30 segundos se o jogo estiver ocupado fechando, para não cortar os ajustes pela metade; se ele não atender ou já estiver travado, encerra em 8.
-- O controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando. Dá para trocar para 3 segundos em Ajustes > Controle.
+- O controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando. Dá para trocar para 3 segundos, ou desligar o toque e o segurar, em Ajustes > Controle.
 - A carga da bateria aparece na ficha Controle, em quatro níveis (o Windows não informa a porcentagem), com aviso quando fica baixa, inclusive durante o jogo.
 - No Windows, o botão Xbox também abre a Game Bar. Se atrapalhar, desligue isso nos ajustes dela.
 - Com o launcher fechado, só segurar o botão Xbox funciona, e só se você ligar isso em Ajustes > Controle > Com o launcher fechado.

@@ -5,10 +5,10 @@ using Microsoft.Win32;
 /// O que o controle pede ao launcher com qualquer programa na frente. Hold leva o quanto já segurou, de 0 a 100, e Charge, a carga da bateria.
 enum Shortcut { None, Show, Home, Hold, Menu, Stats, VolumeUp, VolumeDown, Mute, Found, Charge }
 
-/// Transforma o estado dos botões em atalhos: Xbox segurado, ou Xbox junto com outro botão.
+/// Transforma o estado dos botões em atalhos: Xbox tocado, segurado ou junto com outro botão.
 class GuideWatch
 {
-    const int Guide = 0x400;
+    const int Guide = 0x400, Tap = 700; // ms: os toques medidos num controle de verdade foram até 610
     static readonly (int Button, Shortcut Does)[] Combos = [(0x10, Shortcut.Menu), (0x8000, Shortcut.Stats), (0x4000, Shortcut.Mute), (1, Shortcut.VolumeUp), (2, Shortcut.VolumeDown)];
     long since, repeat, earlyAt;
     int before, shown, early;
@@ -20,9 +20,12 @@ class GuideWatch
         before = buttons;
         if ((buttons & Guide) == 0)
         {
+            var tap = since != 0 && !used && holdMs != 0 && now - since < Tap;
             since = 0;
             if (fresh != 0) (early, earlyAt) = (fresh, now);
-            return Ring(0);
+            if (!tap) return Ring(0);
+            shown = 0;
+            return (Shortcut.Menu, 0); // o mesmo que Xbox + Menu: vai ao launcher ou volta ao jogo
         }
         if (since == 0)
         {
@@ -79,7 +82,8 @@ static class Pad
     static int Charge(int index) => XInputGetBatteryInformation(index, 0, out var p) != 0 ? -1 : p.Type switch { 1 => 4, 2 or 3 => p.Level, _ => -1 };
 
     /// Fica lendo os controles até stop ser sinalizado. Sem controle ligado, só procura a cada 2 s.
-    public static void Listen(WaitHandle stop, Action<Shortcut, int> act)
+    /// Por Bluetooth, um toque pode chegar com 15 ms: quem atende toques lê mais rápido.
+    public static void Listen(WaitHandle stop, Action<Shortcut, int> act, int every = 10)
     {
         var watch = new GuideWatch?[4];
         var power = new ChargeWatch();
@@ -104,7 +108,7 @@ static class Pad
             ask = now + ChargeEvery;
             var charge = Enumerable.Range(0, 4).Where(i => watch[i] != null).Select(Charge).Where(c => c >= 0).DefaultIfEmpty(-1).Min(); // com dois controles, vale o mais fraco
             if (power.News(charge)) act(Shortcut.Charge, charge);
-        } while (!stop.WaitOne(watch.Any(w => w != null) ? 30 : 500));
+        } while (!stop.WaitOne(watch.Any(w => w != null) ? every : 500));
     }
 
     public static void Buzz() { for (int i = 0; i < 4; i++) Buzz(i); }
@@ -152,7 +156,7 @@ static class Pad
         {
             if (does != Shortcut.Home || Mutex.TryOpenExisting(Name, out var open) && Close(open)) return; // aberto, o launcher cuida disso
             Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--big") { UseShellExecute = false })?.Dispose();
-        });
+        }, 30);
         one.ReleaseMutex();
         return 0;
     }

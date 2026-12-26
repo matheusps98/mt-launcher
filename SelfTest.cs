@@ -220,7 +220,10 @@ static class SelfTest
         Is(full.Count(x => x.Does == Shortcut.Home) == 1 && full.Count(x => x.Does == Shortcut.Hold) > 50, "segurar o botão Xbox por 5 s dispara uma vez");
         var early = Play((guide, 4800), (0, 60));
         Is(early.All(x => x.Does == Shortcut.Hold) && early[^1].Value == 0, "soltar antes do fim desiste e some com o aviso");
-        Is(Play((guide, 300), (0, 60)).Count == 0, "toque rápido no botão Xbox não faz nada");
+        Is(Play((guide, 30), (0, 400), (guide, 600), (0, 60)) is [(Shortcut.Menu, 0), (Shortcut.Menu, 0)], "cada toque no botão Xbox alterna entre o jogo e o launcher");
+        Is(Play((guide, 2000), (0, 60)).All(x => x.Does == Shortcut.Hold) && full[^1].Does != Shortcut.Menu, "segurar, até o fim ou desistindo, não conta como toque");
+        var off = new GuideWatch();
+        Is(off.Step(guide, 1000, 0).Does == Shortcut.None && off.Step(0, 1100, 0).Does == Shortcut.None, "com o botão Xbox desligado nos ajustes, o toque não faz nada");
         Is(Play((guide, 200), (guide | y, 5500), (0, 60)) is [(Shortcut.Stats, 0)], "Xbox + Y dispara uma vez e não conta como segurar");
         Is(Play((y, 500), (y | guide, 5500)).Count == 0, "botão do jogo apertado antes não vira atalho");
         Is(Play((menu, 60), (menu | guide, 5500)) is [(Shortcut.Menu, 0)], "Menu e Xbox juntos valem mesmo se o Menu chegar primeiro");
