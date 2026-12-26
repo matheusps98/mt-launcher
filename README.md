@@ -149,7 +149,7 @@ O God of War triplica, mas continua lento demais para jogar nesse vídeo. O laun
 
 O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os botões nas cores do controle e mudam conforme o que dá para fazer ali. Para escrever um nome, aperte A no campo e use o teclado da tela. Para apontar uma pasta ou um executável, o launcher mostra a lista dele no lugar da janela do Windows. O analógico direito rola os ajustes.
 
-Para ligar um controle sem fio, abra Ajustes > Controle e escolha Procurar controles. Com o controle em modo de parear, ele aparece na lista e conecta com um clique, seja o do Xbox ou um genérico. É preciso ter Bluetooth no PC.
+Para ligar um controle sem fio, abra Ajustes > Controle e escolha Procurar controles. Com o controle em modo de parear, ele aparece na lista e conecta com um clique, seja o do Xbox ou um genérico. É preciso ter Bluetooth no PC; sem ele, veja [Usar o controle pelo celular](#usar-o-controle-pelo-celular).
 
 - Controles no modo Xbox (X-input) funcionam em tudo: no launcher, nos atalhos e nos jogos.
 - Genéricos em outro modo funcionam no launcher. O botão Xbox e muitos jogos não respondem a eles; vários têm um modo X-input, descrito no manual.
@@ -178,6 +178,24 @@ Para ligar um controle sem fio, abra Ajustes > Controle e escolha Procurar contr
 - No Windows, o botão Xbox também abre a Game Bar. Se atrapalhar, desligue isso nos ajustes dela.
 - Com o launcher fechado, só segurar o botão Xbox funciona, e só se você ligar isso em Ajustes > Controle > Com o launcher fechado.
 
+## Usar o controle pelo celular
+
+Serve para o PC sem Bluetooth: o controle fica ligado ao celular Android, por Bluetooth ou cabo, e os comandos chegam ao PC pela rede da casa. Para os jogos, é um controle Xbox comum.
+
+**[Baixar o aplicativo para Android](https://github.com/matheusps98/mt-launcher/releases/latest/download/MT-Launcher.apk)** (Android 8 ou mais novo)
+
+1. No PC, abra Ajustes > Controle e escolha Mostrar o código.
+2. No celular, na mesma rede, abra o MT Launcher, digite o código e toque em Conectar.
+3. Ligue o controle no celular. O desenho na tela acompanha os botões.
+
+Das próximas vezes, basta abrir os dois: o celular volta sozinho, sem código.
+
+- Deixe o aplicativo aberto na tela enquanto joga. Com ele fechado ou com a tela apagada, o Android não entrega os botões, e o PC solta tudo.
+- O launcher também precisa estar aberto no PC. A vibração do jogo volta para o controle, se o celular souber fazê-lo vibrar.
+- O código vale por 3 minutos e 5 tentativas. Dele sai uma chave que só os dois aparelhos têm, e cada comando vai assinado com ela. O aplicativo só manda botões: não vê nem abre nada no PC.
+- O controle virtual usa o driver [ViGEmBus](https://github.com/nefarius/ViGEmBus), da Nefarius, que o instalador do MT Launcher já traz. O projeto dele foi encerrado em 2023, mas a última versão é assinada e funciona no Windows 10 e 11. Desinstalar o MT Launcher não tira o driver, porque outros programas podem usá-lo: para tirar, procure ViGEm Bus Driver nos aplicativos do Windows.
+- Foi testado com um celular e um controle simulados. Falta testar com um celular de verdade.
+
 ## Bom saber
 
 - Os ajustes de driver (DLSS, V-Sync, limite de FPS, filtros, energia da placa e latência) exigem placa NVIDIA. Sem ela, aparecem bloqueados e o resto funciona. Isso foi testado simulando a falta da placa, não num PC sem ela.
@@ -200,5 +218,7 @@ Com o [.NET 10 SDK](https://dotnet.microsoft.com/download):
 dotnet run
 dotnet run -- --selftest
 ```
+
+O aplicativo do celular sai de `android/build.ps1`, que usa só o SDK do Android e o JDK. Na primeira vez ele cria uma chave de assinatura em `~/.mt-launcher`; guarde uma cópia, porque o Android só atualiza o aplicativo assinado com a mesma chave.
 
 Para usar como portátil, crie uma pasta `data` ao lado do `MTLauncher.exe`.

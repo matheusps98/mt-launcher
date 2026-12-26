@@ -298,6 +298,8 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
 #lastKey { color: var(--cold); font: 600 18px/1 var(--display); }
 .copies { list-style: none; padding: 0; }
 .copies li { display: grid; grid-template-columns: minmax(0, 1fr) 80px auto; align-items: center; gap: 14px; padding: 4px 0; } .copies li + li { border-top: 1px solid var(--line); }
+.code { margin: 10px 0 2px; font: 700 38px/1 var(--display); letter-spacing: .12em; user-select: text; }
+.phones { list-style: none; padding: 0; } .phones li { display: flex; align-items: center; justify-content: space-between; }
 .combos { list-style: none; padding: 0; display: grid; gap: 12px; }
 .combos li { display: flex; align-items: center; gap: 14px; } .combos span { display: flex; gap: 6px; min-width: 96px; } .combos .key { display: block; }
 

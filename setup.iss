@@ -33,9 +33,13 @@ Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
 Name: "desktop"; Description: "{cm:CreateDesktopIcon}"
+Name: "driver"; Description: "Instalar o driver do controle virtual (ViGEmBus), para usar o controle pelo celular"; Check: NoDriver
 
 [Files]
 Source: "dist\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+; O instalador oficial do driver. Desinstalar o launcher não o tira: outros programas podem usá-lo
+Source: "dist\driver\ViGEmBus_1.22.0_x64_x86_arm64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Tasks: driver; Check: NoDriver
 
 [Icons]
 Name: "{autoprograms}\MT Launcher"; Filename: "{app}\MTLauncher.exe"
@@ -46,6 +50,7 @@ Name: "{autodesktop}\MT Launcher"; Filename: "{app}\MTLauncher.exe"; Tasks: desk
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "MT Launcher"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
+Filename: "{tmp}\ViGEmBus_1.22.0_x64_x86_arm64.exe"; Parameters: "/exenoui /qn /norestart"; StatusMsg: "Instalando o driver do controle virtual..."; Tasks: driver; Check: NoDriver
 ; O modo ultra e o FPS precisam de administrador: com a tarefa, o Windows não pergunta a cada jogo
 Filename: "{app}\MTLauncher.exe"; Parameters: "--install-task"; Flags: runhidden
 ; Sem privilégio de administrador, para os jogos não herdarem
@@ -61,6 +66,11 @@ Filename: "schtasks.exe"; Parameters: "/delete /tn ""MT Launcher"" /f"; Flags: r
 function Reopen: Boolean;
 begin
   Result := ExpandConstant('{param:reabrir|0}') = '1';
+end;
+
+function NoDriver: Boolean;
+begin
+  Result := not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\ViGEmBus');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

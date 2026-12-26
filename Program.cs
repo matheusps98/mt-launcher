@@ -36,6 +36,7 @@ class Main : Form
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(6, 10, 19) };
     readonly Library lib = new();
     readonly Updater update = new();
+    Phone phone = null!;
     CancellationTokenSource? near; // procura de controles por Bluetooth
     CancellationTokenSource? job; // uma tarefa por vez: copiar e jogar disputariam o mesmo HD
     string jobKind = "", jobGame = "";
@@ -67,6 +68,8 @@ class Main : Form
         };
         Drives.Back += () => { if (IsHandleCreated) BeginInvoke(() => Post(new { ev = "drives" })); };
         Pad.HoldMs = lib.C.PadHold;
+        if (lib.C.PcId == "") lib.C.PcId = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+        phone = new Phone(lib.C.Phones, lib.C.PcId, links => { if (IsHandleCreated) BeginInvoke(() => { lib.C.Phones = links; lib.Save(); }); }, () => { if (IsHandleCreated) BeginInvoke(() => Post(new { ev = "phone", phone = phone.View() })); });
         var window = Handle; // a leitura do controle roda fora da janela e só manda mensagens para ela
         new Thread(() => Pad.Listen(closing, (does, value) => PostMessage(window, PadMessage, (int)does, value))) { IsBackground = true }.Start();
         if (Pad.AgentOn) Pad.StartAgent(); // uma atualização pode ter encerrado o que fica em segundo plano
@@ -75,7 +78,7 @@ class Main : Form
             if (Streaming && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; CloseCloud(); return; } // Alt+F4 fecha só o jogo em nuvem
             if (jobKind != "play") job?.Cancel();
         };
-        FormClosed += (_, _) => { closing.Set(); if (jobKind == "play") lib.EndSession(); }; // fechar no meio do jogo também devolve tudo
+        FormClosed += (_, _) => { closing.Set(); phone.Dispose(); if (jobKind == "play") lib.EndSession(); }; // fechar no meio do jogo também devolve tudo
     }
 
     const int PadMessage = 0x8001;
@@ -441,6 +444,9 @@ class Main : Form
                 catch (COMException) { throw new InvalidOperationException("O Bluetooth do Windows não respondeu. Veja se ele está ligado e tente de novo."); }
                 return null;
             case "nearOff": near?.Cancel(); return null;
+            case "phonePair": phone.Pair(); break;
+            case "phoneStop": phone.Cancel(); break;
+            case "phoneForget": phone.Forget(Str("phone")); break;
             case "join":
                 near?.Cancel(); // procurar e conectar ao mesmo tempo atrapalha o rádio
                 try { return await Task.Run(() => Nearby.Join(Str("device"))); }
@@ -569,7 +575,7 @@ class Main : Form
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, clouds = Cloud.All, cloud = cloud?.Id ?? "", cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
-            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, lib.C.SavesTo, battery = new { has = !SystemInformation.PowerStatus.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery), profile = lib.C.BatteryProfile }, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
+            nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, lib.C.SavesTo, battery = new { has = !SystemInformation.PowerStatus.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery), profile = lib.C.BatteryProfile }, phone = phone.View(), pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, x.g.Args, x.g.Store, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }

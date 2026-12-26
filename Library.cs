@@ -48,6 +48,8 @@ class Config
     public List<Profile> Profiles { get; set; } = Settings.Defaults();
     public string SsdRoot { get; set; } = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "LauncherSSD");
     public bool BigStart { get; set; } // abrir já em Big Picture
+    public List<PhoneLink> Phones { get; set; } = []; // celulares que mandam o controle pela rede
+    public string PcId { get; set; } = ""; // como os celulares reconhecem este PC
     public int PadHold { get; set; } = 5000; // ms segurando o botão Xbox; 0 desliga
     public bool Compares { get; set; } // já recebeu o perfil "Sem otimização"
     public bool Quiets { get; set; } // e o "Silencioso"

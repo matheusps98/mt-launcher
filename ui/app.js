@@ -16,6 +16,7 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'drives') return S && !S.job.kind && refresh().then(() => scan());
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); S.job.ending = true; select(r.id); draw(); toast(`Finalizando ${r.name}`, true); } return; }
   if (data.ev === 'pad') { if (S) { S.pad.on = data.on; S.pad.charge = data.charge; draw(); } return; }
+  if (data.ev === 'phone') { if (S) { if (data.phone.on && !S.phone.on) toast(`${data.phone.on} conectado`, true); S.phone = data.phone; redrawNear(PHONE); } return; }
   if (data.ev === 'near') { if (nearby?.on) { nearby.list = [...nearby.list.filter(d => d.id !== data.id), data]; draw(); } return; }
   if (data.ev === 'charge') { if (S) { S.pad.charge = data.charge; draw(); if (low() && !S.job.live) toast(`A bateria do controle está ${data.charge ? 'baixa' : 'acabando'}. Troque as pilhas ou ligue o cabo.`); } return; }
   if (data.ev === 'cloud') { if (S) { S.cloud = data.id; draw(); target()?.focus({ preventScroll: true }); } return; } // ao trocar de página, o Windows leva o foco para o primeiro botão
@@ -155,9 +156,10 @@ const known = p => {
 };
 const pad = () => { const all = navigator.getGamepads().filter(p => p?.connected); return known(all.find(p => p.mapping) ?? all[0]); };
 let nearby = null; // procura por Bluetooth: { on, list, join }
+const PHONE = '[data-act=phonePair], [data-act=phoneStop]';
 // o botão apertado some da ficha: quem está no controle continua nesta parte, e não no topo
-const redrawNear = () => {
-  const here = '[data-act=join], [data-act^=near]', was = document.activeElement.matches(here);
+const redrawNear = (here = '[data-act=join], [data-act^=near]') => {
+  const was = document.activeElement.matches(here);
   draw();
   if (was && !document.activeElement.matches(here)) $('#sheet').querySelector(here)?.focus();
 };
@@ -408,13 +410,18 @@ const SHEETS = {
     '<p class="dim">Em jogos Unreal 4 e 5, dá para pedir que eles criem os shaders no carregamento, e não no meio da partida: Ajustes > Desempenho > Preparar shaders.</p>',
     S.gpu.name ? `<div class="row">${btn('cache', S.cache.unlimited ? 'Voltar ao limite' : 'Tirar o limite')}${S.nvidiaApp ? btn('nvidia', 'Abrir NVIDIA App', 'btn quiet') : ''}</div>` : '')],
   controle: () => {
-    const p = padOn(), combo = (keys, text) => `<li><span>${keys.map(key).join('')}</span>${text}</li>`;
+    const p = padOn(), f = S.phone, combo = (keys, text) => `<li><span>${keys.map(key).join('')}</span>${text}</li>`;
     return ['Controle', part(PADSVG, `<div class="row"><p>${p ? `${padText()}. Aperte os botões: o desenho acompanha.` : 'Nenhum controle respondendo. Ligue um por cabo USB ou por Bluetooth e aperte qualquer botão.'} <b id="lastKey" aria-live="polite"></b></p>${p ? btn('rumble', 'Testar vibração') : ''}</div>`,
         p && !S.pad.on ? '<p class="dim">Este controle funciona no launcher, mas não está no modo Xbox. O botão Xbox e muitos jogos não vão responder a ele. Vários genéricos têm um modo X-input: o manual diz quais botões segurar ao ligar.</p>' : '')
       + part('<div class="name">Conectar por Bluetooth</div><p class="dim">Vale para o Xbox e para genéricos. Ligue o controle e segure o botão de parear até a luz piscar rápido. No Xbox One S, ele fica em cima, perto da entrada do cabo; nos outros, veja o manual. Um controle que já foi conectado aqui volta sozinho ao ligar.</p>',
         nearby?.list.length ? `<div class="list near">${nearby.list.map(d => `<button data-file data-act="join" data-device="${esc(d.id)}"><span>${esc(d.name)}</span><span>${nearby.join === d.id ? 'Conectando…' : 'Conectar'}</span></button>`).join('')}</div>` : '',
         nearby && !nearby.on && !nearby.list.length ? '<p>Nenhum controle em modo de parear por perto. Veja se a luz está piscando rápido e procure de novo.</p>' : '',
         nearby?.on ? `<div class="row"><p role="status">Procurando controles…</p>${btn('nearOff', 'Parar', 'btn quiet')}</div>` : nearby?.join ? '' : btn('near', nearby ? 'Procurar de novo' : 'Procurar controles'))
+      + part('<div class="name">Usar o celular</div><p class="dim">Ligue o controle no celular, por Bluetooth ou cabo, e abra lá o aplicativo MT Launcher: os comandos chegam a este PC pela rede. Os dois precisam estar na mesma rede. O aplicativo está em github.com/matheusps98/mt-launcher, na versão mais nova.</p>',
+        f.driver ? '' : '<p class="locked">Falta o driver do controle virtual. Ele vem no instalador do MT Launcher: instale de novo com essa opção marcada.</p>',
+        f.on ? `<p role="status">${esc(f.on)} está conectado.</p>` : '', f.note ? `<p role="status">${esc(f.note)}</p>` : '',
+        f.code ? `<p class="code" aria-label="Código">${f.code.slice(0, 4)}-${f.code.slice(4)}</p><div class="row"><p class="dim">Digite este código no celular. Ele vale por 3 minutos.</p>${btn('phoneStop', 'Cancelar', 'btn quiet')}</div>` : btn('phonePair', 'Mostrar o código'),
+        f.known.length ? `<ul class="phones">${f.known.map(x => `<li><span>${esc(x.name)}</span>${btn('phoneForget', 'Esquecer', 'btn quiet', `data-phone="${esc(x.id)}"`)}</li>`).join('')}</ul>` : '')
       + part('<div class="name">Botão Xbox</div><p class="dim">Um toque vai do jogo para o launcher, e outro volta ao jogo. Segurar fecha o jogo aberto e traz o launcher: o controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando.</p>',
         seg('segurar', [{ v: '3000', label: 'Segurar 3 s' }, { v: '5000', label: 'Segurar 5 s' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
       + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16], 'Ir ao launcher ou voltar ao jogo, com um toque')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>
@@ -563,6 +570,9 @@ const actions = {
     redrawNear();
   },
   nearOff: () => call('nearOff'),
+  phonePair: async () => { S = await call('phonePair', {}); redrawNear(PHONE); },
+  phoneStop: async () => { S = await call('phoneStop', {}); redrawNear(PHONE); },
+  phoneForget: d => act('phoneForget', { phone: d.phone }),
   join: async d => {
     if (nearby.join) return;
     const mine = nearby, name = mine.list.find(x => x.id === d.device).name;

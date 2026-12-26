@@ -16,10 +16,15 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Compilar com o .NET incluído
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $version = $env:GITHUB_REF_NAME.TrimStart('v')
           dotnet publish -c Release -r win-x64 --self-contained -o dist/app "-p:Version=$version" -nologo
           if ($LASTEXITCODE) { exit 1 }
+          # o driver do controle virtual, do endereço oficial, sempre o mesmo arquivo
+          gh release download v1.22.0 -R nefarius/ViGEmBus -p ViGEmBus_1.22.0_x64_x86_arm64.exe -D dist/driver
+          if ((Get-FileHash dist/driver/ViGEmBus_1.22.0_x64_x86_arm64.exe).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'o driver baixado não é o esperado' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" setup.iss
           if ($LASTEXITCODE) { exit 1 }
 
@@ -30,6 +35,9 @@ jobs:
           $app = "$env:ProgramFiles\MT Launcher"
           $p = Start-Process dist\MT-Launcher-Setup.exe -ArgumentList $quiet -Wait -PassThru
           if ($p.ExitCode) { throw "instalador saiu com $($p.ExitCode)" }
+          $driver = Get-CimInstance Win32_SystemDriver -Filter "Name='ViGEmBus'"
+          "driver do controle virtual: $($driver.State)"
+          if (-not $driver) { throw 'o instalador não instalou o driver do controle virtual' }
           & "$app\MTLauncher.exe" --selftest | Out-Host
           if ($LASTEXITCODE) { throw 'autoteste falhou' }
           if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\MT Launcher.lnk")) { throw 'sem atalho no menu Iniciar' }

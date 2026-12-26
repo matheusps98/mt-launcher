@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.RegularExpressions;
 
@@ -15,7 +16,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Page(); Profiles(); Copy(tmp); Scan(tmp); SaveCopies(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
+        try { Page(); Cellphone(); Profiles(); Copy(tmp); Scan(tmp); SaveCopies(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -28,6 +29,45 @@ static class SelfTest
         var names = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "ui"), "*.js").SelectMany(File.ReadLines)
             .Select(line => Regex.Match(line, @"^(?:async )?(?:function|const|let) (\w+)").Groups[1].Value).Where(n => n != "").ToList();
         Is(names.Count > 50 && names.Distinct().Count() == names.Count, "tela: nenhum nome repetido entre os arquivos " + string.Join(", ", names.GroupBy(n => n).Where(n => n.Count() > 1).Select(n => n.Key)));
+    }
+
+    /// O papel do celular, feito aqui: só entra quem tem o código, e só vale comando assinado e novo.
+    static void Cellphone()
+    {
+        List<PhoneLink> kept = [];
+        using var phone = new Phone([], "0011223344556677", l => kept = l, () => { }, listen: false);
+        var here = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, Phone.Port);
+        byte[] me = [1, 2, 3, 4, 5, 6, 7, 8], key = [];
+        static byte[] Mac(byte[] key, params byte[] body) => HMACSHA256.HashData(key, body);
+        byte[] Ask(string code)
+        {
+            var hello = phone.Hello();
+            using var mine = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+            using var theirs = ECDiffieHellman.Create();
+            theirs.ImportSubjectPublicKeyInfo(hello.AsSpan(31 + hello[30]), out _);
+            byte[] end = [2, (byte)'e', (byte)'u', .. mine.ExportSubjectPublicKeyInfo()], talk = SHA256.HashData([.. hello, .. me, .. end]);
+            var secret = Mac(Rfc2898DeriveBytes.Pbkdf2(code, talk, 100000, HashAlgorithmName.SHA256, 32), mine.DeriveRawSecretAgreement(theirs.PublicKey));
+            key = Mac(secret, [(byte)'k', .. talk]);
+            return [.. "MTL1J"u8, .. me, .. Mac(secret, [(byte)'j', .. talk]), .. end];
+        }
+        phone.Pair();
+        var wrong = Ask("ERRADO22");
+        Is(phone.Hear(wrong, here).Reply is [.., (byte)'N', 4] && phone.Hear(wrong, here).Reply is [.., (byte)'N', 4], "celular: código errado gasta uma tentativa, e o pedido repetido não gasta outra");
+        for (var i = 0; i < 4; i++) phone.Hear(Ask("ERRADO2" + i), here);
+        Is(phone.Code == "" && kept.Count == 0, "celular: cinco erros cancelam o código");
+        phone.Pair();
+        var right = phone.Hear(Ask(phone.Code), here).Reply;
+        Is(right is { Length: 37 } && kept is [{ Name: "eu" }] && !kept[0].Key.Contains(Convert.ToBase64String(key)), "celular: o código certo entra, e a chave fica cifrada");
+        byte[] both = [.. phone.Hello().AsSpan(13, 16), .. new byte[16]], enter = [.. "MTL1C"u8, .. me, .. new byte[16], .. Mac(key, [(byte)'c', .. both]).AsSpan(0, 16)], bad = [.. enter];
+        bad[^1] ^= 1;
+        Is(phone.Hear(bad, here).Reply == null && phone.Hear(enter, here).Reply is { Length: 21 }, "celular: só conecta com a chave certa");
+        byte[] press = [.. "MTL1I"u8, 0, 0, 0, 0, 0, 0, 0, 1, .. new byte[12]];
+        press = [.. press, .. Mac(Mac(key, [(byte)'s', .. both]), press).AsSpan(0, 16)];
+        byte[] forged = [.. press];
+        forged[^1] ^= 1;
+        Is(!phone.Take(forged, here) && phone.Take(press, here) && !phone.Take(press, here), "celular: comando sem assinatura ou repetido não vale");
+        if (VirtualPad.Installed) Is(phone.Works, "celular: o driver cria o controle virtual");
+        else Console.WriteLine("sem o driver do controle virtual: essa parte não foi testada");
     }
 
     static void Profiles()
