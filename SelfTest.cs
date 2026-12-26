@@ -123,6 +123,7 @@ static class SelfTest
             Reads.Vet(hd, Path.Combine(hd, "a.bin"), default); // arquivo preso por outro programa não derruba a passagem
         File.Open(Path.Combine(hd, "a.bin"), FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
         Is(true, "a conferência antecipada não deixa arquivo preso");
+        Is(Nearby.Say(0) is null && Nearby.Say(3) is null && Nearby.Say(2)!.Contains("parear") && Nearby.Say(-1) != null, "controle por Bluetooth: cada resposta do Windows vira um aviso");
 
         using var hung = new ManualResetEvent(false);
         var woke = new ManualResetEvent(false);

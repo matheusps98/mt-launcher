@@ -201,6 +201,7 @@ dialog::backdrop { background: #03060cc9; backdrop-filter: blur(5px); }
 .list { display: grid; align-content: start; gap: 2px; min-height: 120px; padding: 4px; overflow-y: auto; }
 .list button { display: flex; justify-content: space-between; gap: 16px; padding: 11px 14px; border-radius: 3px; background: #1b2b4959; text-align: left; overflow-wrap: anywhere; }
 .list button:not([data-file])::after { content: "\203a"; color: var(--fog); }
+.list.near { min-height: 0; padding: 0; } .list.near button span + span { color: var(--fog); }
 .list button:hover, .list button:focus-visible { background: var(--lift); }
 .head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 8px; }
 .set { padding-top: 22px; }

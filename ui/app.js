@@ -16,6 +16,7 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'drives') return S && !S.job.kind && refresh().then(() => scan());
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); S.job.ending = true; select(r.id); draw(); toast(`Finalizando ${r.name}`, true); } return; }
   if (data.ev === 'pad') { if (S) { S.pad.on = data.on; S.pad.charge = data.charge; draw(); } return; }
+  if (data.ev === 'near') { if (nearby?.on) { nearby.list = [...nearby.list.filter(d => d.id !== data.id), data]; draw(); } return; }
   if (data.ev === 'charge') { if (S) { S.pad.charge = data.charge; draw(); if (low() && !S.job.live) toast(`A bateria do controle está ${data.charge ? 'baixa' : 'acabando'}. Troque as pilhas ou ligue o cabo.`); } return; }
   if (data.ev === 'cloud') { if (S) { S.cloud = data.id; draw(); target()?.focus({ preventScroll: true }); } return; } // ao trocar de página, o Windows leva o foco para o primeiro botão
   if (data.ev === 'update') { getting = data.pct; return drawNews(); }
@@ -142,7 +143,25 @@ const logo = g => want(g, 'logo', () => picture(g, 'logo'));
 const icon = g => want(g, 'icon', () => call('icon', { game: g.id }));
 
 // ---- controle: cada botão desenhado como no Xbox One S, e aceso enquanto está apertado ----
-const pad = () => navigator.getGamepads().find(p => p?.connected);
+// Um genérico fora do modo Xbox chega sem a ordem padrão. Com 13 botões ou mais, vale a ordem que o Android exige dos controles; com menos, a dos antigos de PC.
+// shortcut: dois modelos de ordem, sem tela para a pessoa remapear; criar uma se aparecer controle com outra ordem.
+const known = p => {
+  if (!p || p.mapping) return p;
+  const none = { pressed: false, value: 0 }, from = p.buttons.length > 12 ? [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14] : [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const turn = ((p.axes[9] ?? 9) + 1) * 3.5, at = Math.round(turn), hat = Math.abs(turn - at) < .1 && at >= 0 && at < 8 ? at : -9; // direcional: 0 é para cima, de 45 em 45 graus
+  const dir = (...ok) => ok.includes(hat) ? { pressed: true, value: 1 } : none;
+  return { id: p.id, axes: [p.axes[0] ?? 0, p.axes[1] ?? 0, p.axes[2] ?? 0, p.axes[5] ?? p.axes[3] ?? 0],
+    buttons: [...from.map(i => p.buttons[i] ?? none), dir(7, 0, 1), dir(3, 4, 5), dir(5, 6, 7), dir(1, 2, 3), (p.buttons.length > 12 && p.buttons[12]) || none] };
+};
+const pad = () => { const all = navigator.getGamepads().filter(p => p?.connected); return known(all.find(p => p.mapping) ?? all[0]); };
+let nearby = null; // procura por Bluetooth: { on, list, join }
+// o botão apertado some da ficha: quem está no controle continua nesta parte, e não no topo
+const redrawNear = () => {
+  const here = '[data-act=join], [data-act^=near]', was = document.activeElement.matches(here);
+  draw();
+  if (was && !document.activeElement.matches(here)) $('#sheet').querySelector(here)?.focus();
+};
+$('#sheet').addEventListener('close', () => { if (nearby && !nearby.join) { call('nearOff'); nearby = null; } });
 const low = () => S.pad.charge === 0 || S.pad.charge === 1;
 const padText = () => !padOn() ? 'Desligado' : ['Bateria no fim', 'Bateria baixa', 'Bateria média', 'Bateria cheia', 'Por cabo'][S.pad.charge] ?? 'Conectado';
 const padOn = () => S?.pad.on || !!pad(); // o navegador só mostra o controle depois do primeiro botão
@@ -390,7 +409,12 @@ const SHEETS = {
     S.gpu.name ? `<div class="row">${btn('cache', S.cache.unlimited ? 'Voltar ao limite' : 'Tirar o limite')}${S.nvidiaApp ? btn('nvidia', 'Abrir NVIDIA App', 'btn quiet') : ''}</div>` : '')],
   controle: () => {
     const p = padOn(), combo = (keys, text) => `<li><span>${keys.map(key).join('')}</span>${text}</li>`;
-    return ['Controle', part(PADSVG, `<div class="row"><p>${p ? `${padText()}. Aperte os botões: o desenho acompanha.` : 'Nenhum controle respondendo. Ligue o Xbox One S por cabo USB ou Bluetooth e aperte qualquer botão.'} <b id="lastKey" aria-live="polite"></b></p>${p ? btn('rumble', 'Testar vibração') : ''}</div>`)
+    return ['Controle', part(PADSVG, `<div class="row"><p>${p ? `${padText()}. Aperte os botões: o desenho acompanha.` : 'Nenhum controle respondendo. Ligue um por cabo USB ou por Bluetooth e aperte qualquer botão.'} <b id="lastKey" aria-live="polite"></b></p>${p ? btn('rumble', 'Testar vibração') : ''}</div>`,
+        p && !S.pad.on ? '<p class="dim">Este controle funciona no launcher, mas não está no modo Xbox. O botão Xbox e muitos jogos não vão responder a ele. Vários genéricos têm um modo X-input: o manual diz quais botões segurar ao ligar.</p>' : '')
+      + part('<div class="name">Conectar por Bluetooth</div><p class="dim">Vale para o Xbox e para genéricos. Ligue o controle e segure o botão de parear até a luz piscar rápido. No Xbox One S, ele fica em cima, perto da entrada do cabo; nos outros, veja o manual. Um controle que já foi conectado aqui volta sozinho ao ligar.</p>',
+        nearby?.list.length ? `<div class="list near">${nearby.list.map(d => `<button data-file data-act="join" data-device="${esc(d.id)}"><span>${esc(d.name)}</span><span>${nearby.join === d.id ? 'Conectando…' : 'Conectar'}</span></button>`).join('')}</div>` : '',
+        nearby && !nearby.on && !nearby.list.length ? '<p>Nenhum controle em modo de parear por perto. Veja se a luz está piscando rápido e procure de novo.</p>' : '',
+        nearby?.on ? `<div class="row"><p role="status">Procurando controles…</p>${btn('nearOff', 'Parar', 'btn quiet')}</div>` : nearby?.join ? '' : btn('near', nearby ? 'Procurar de novo' : 'Procurar controles'))
       + part('<div class="name">Botão Xbox</div><p class="dim">Um toque vai do jogo para o launcher, e outro volta ao jogo. Segurar fecha o jogo aberto e traz o launcher: o controle vibra na hora de soltar. Sem fio, ele se desliga se você continuar segurando.</p>',
         seg('segurar', [{ v: '3000', label: 'Segurar 3 s' }, { v: '5000', label: 'Segurar 5 s' }, { v: '0', label: 'Desligado' }], String(S.pad.hold)))
       + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16], 'Ir ao launcher ou voltar ao jogo, com um toque')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>
@@ -531,6 +555,26 @@ const actions = {
   },
   deleteProfile: async () => { const p = profileOf(game()); if (await ask(`Apagar o perfil ${p.name}? Os jogos dele passam para ${S.profiles.find(x => x !== p).name}.`, 'Apagar perfil')) act('deleteProfile', { profile: p.id }); },
   rumble: () => call('rumble'),
+  near: async () => {
+    const mine = nearby = { on: true, list: [] };
+    redrawNear();
+    try { await call('near'); } catch (e) { toast(e.message); if (nearby === mine) nearby = null; }
+    mine.on = false;
+    redrawNear();
+  },
+  nearOff: () => call('nearOff'),
+  join: async d => {
+    if (nearby.join) return;
+    const mine = nearby, name = mine.list.find(x => x.id === d.device).name;
+    mine.join = d.device;
+    redrawNear();
+    let bad;
+    try { bad = await call('join', { device: d.device }); } catch (e) { bad = e.message; }
+    mine.join = '';
+    if (!bad && nearby === mine) nearby = null;
+    toast(bad ?? `${name} conectado`, !bad);
+    redrawNear();
+  },
   upgrade: async () => {
     if (!newer.auto) return call('open', { what: 'release' }); // cópia portátil: baixa pelo navegador
     if (!await ask(`Instalar a versão ${newer.version}? O Windows pede permissão de administrador, e o launcher fecha e abre de novo sozinho.`, 'Instalar')) return;

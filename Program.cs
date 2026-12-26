@@ -36,6 +36,7 @@ class Main : Form
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(6, 10, 19) };
     readonly Library lib = new();
     readonly Updater update = new();
+    CancellationTokenSource? near; // procura de controles por Bluetooth
     CancellationTokenSource? job; // uma tarefa por vez: copiar e jogar disputariam o mesmo HD
     string jobKind = "", jobGame = "";
     bool jobLive; // o jogo já abriu
@@ -433,6 +434,17 @@ class Main : Form
                 break;
             case "bigStart": lib.C.BigStart = a.GetProperty("on").GetBoolean(); lib.Save(); break;
             case "rumble": _ = Task.Run(Pad.Buzz); break;
+            case "near":
+                near?.Cancel();
+                var search = near = new();
+                try { await Task.Run(() => Nearby.Look(f => { if (IsHandleCreated && !search.IsCancellationRequested) BeginInvoke(() => Post(new { ev = "near", id = f.Id, name = f.Name })); }, search.Token)); }
+                catch (COMException) { throw new InvalidOperationException("O Bluetooth do Windows não respondeu. Veja se ele está ligado e tente de novo."); }
+                return null;
+            case "nearOff": near?.Cancel(); return null;
+            case "join":
+                near?.Cancel(); // procurar e conectar ao mesmo tempo atrapalha o rádio
+                try { return await Task.Run(() => Nearby.Join(Str("device"))); }
+                catch (COMException) { throw new InvalidOperationException(Nearby.Say(-1)); }
             case "padAlways": Pad.SetAgent(a.GetProperty("on").GetBoolean()); break;
             case "overlay":
                 var shown = lib.ProfileOf(G());

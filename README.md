@@ -149,6 +149,12 @@ O God of War triplica, mas continua lento demais para jogar nesse vídeo. O laun
 
 O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os botões nas cores do controle e mudam conforme o que dá para fazer ali. Para escrever um nome, aperte A no campo e use o teclado da tela. Para apontar uma pasta ou um executável, o launcher mostra a lista dele no lugar da janela do Windows. O analógico direito rola os ajustes.
 
+Para ligar um controle sem fio, abra Ajustes > Controle e escolha Procurar controles. Com o controle em modo de parear, ele aparece na lista e conecta com um clique, seja o do Xbox ou um genérico. É preciso ter Bluetooth no PC.
+
+- Controles no modo Xbox (X-input) funcionam em tudo: no launcher, nos atalhos e nos jogos.
+- Genéricos em outro modo funcionam no launcher. O botão Xbox e muitos jogos não respondem a eles; vários têm um modo X-input, descrito no manual.
+- A procura foi testada com um controle de verdade. Conectar um controle novo e usar um genérico foram testados só com controles simulados.
+
 | Botão | No launcher |
 |---|---|
 | A | Jogar, voltar ao jogo ou escolher |
