@@ -23,6 +23,7 @@ sealed class VirtualPad : IDisposable
 
     public static bool Installed => Find() != null;
 
+    /// Na primeira vez num PC, o Windows leva alguns segundos preparando o controle: chame fora da tela e da rede.
     /// rumble recebe a força dos dois motores, de 0 a 255, sempre que o jogo a muda.
     public VirtualPad(Action<byte, byte> rumble)
     {
@@ -35,10 +36,13 @@ sealed class VirtualPad : IDisposable
             for (serial = 1; ; serial++) // o número pode já estar em uso por outro programa
                 try { Tell(PlugIn, new Plug { Size = 16, Serial = serial, Vendor = 0x045E, Product = 0x028E }); break; }
                 catch (Win32Exception) when (serial < 16) { }
-            Tell(Wait, new Target { Size = 8, Serial = serial });
+            var limit = Environment.TickCount64 + 20000;
+            while (true)
+                try { Tell(Wait, new Target { Size = 8, Serial = serial }); break; }
+                catch (Win32Exception) when (Environment.TickCount64 < limit) { Thread.Sleep(200); }
             // o driver nasce com os analógicos fora do centro e ignora um "tudo solto" igual ao que já guarda
             foreach (var first in new Report[] { new() { LX = 1 }, default })
-                for (var i = 0; i < 100 && !Set(first); i++) Thread.Sleep(5);
+                while (!Set(first) && Environment.TickCount64 < limit) Thread.Sleep(5);
         }
         catch (Win32Exception e) { bus.Dispose(); ears.Dispose(); throw new InvalidOperationException($"O driver do controle virtual não respondeu ({e.NativeErrorCode}). Reinicie o Windows e tente de novo."); }
         new Thread(() => Listen(rumble)) { IsBackground = true, Name = "vibração" }.Start();

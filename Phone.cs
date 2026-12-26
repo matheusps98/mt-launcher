@@ -35,6 +35,7 @@ sealed class Phone : IDisposable
     EndPoint? peer;
     PhoneLink? on;
     VirtualPad? pad;
+    bool failed; // o controle virtual não pôde ser criado
     ulong seen, sent;
     long heard, beat;
     bool idle;
@@ -48,7 +49,7 @@ sealed class Phone : IDisposable
         if (listen) new Thread(Run) { IsBackground = true, Name = "celular", Priority = ThreadPriority.AboveNormal }.Start();
     }
 
-    internal bool Works => pad != null;
+    internal string? Works { get { lock (gate) return pad != null ? "" : failed ? note : null; } } // null: ainda preparando
     internal string Code { get { lock (gate) return code; } }
     public object View() { lock (gate) return new { driver = VirtualPad.Installed, code, note, on = on?.Name ?? "", known = links.Select(l => new { l.Id, l.Name }) }; }
 
@@ -95,14 +96,14 @@ sealed class Phone : IDisposable
     void End()
     {
         pad?.Dispose();
-        (pad, peer, on, session, opened, shake) = (null, null, null, [], [], default);
+        (pad, peer, on, session, opened, shake, failed) = (null, null, null, [], [], default, false);
         nonce = RandomNumberGenerator.GetBytes(16);
     }
 
     void Run()
     {
         socket.IOControl(unchecked((int)0x9800000C), [0, 0, 0, 0], null); // sem isto, um celular desligado derruba a escuta
-        var box = new byte[512];
+        var box = new byte[65536]; // um pacote maior que o espaço daria erro
         long hello = 0;
         while (!stop)
         {
@@ -143,7 +144,7 @@ sealed class Phone : IDisposable
     }
 
     /// Sinal de vida, com a vibração. Quem chama segura a trava.
-    void Beat() => socket.SendTo(Signed('K', ++sent, [(byte)(pad == null ? 1 : 0), shake.Big, shake.Small]), peer!);
+    void Beat() => socket.SendTo(Signed('K', ++sent, [(byte)(failed ? 1 : 0), shake.Big, shake.Small]), peer!);
 
     void Shake(byte big, byte small)
     {
@@ -158,7 +159,14 @@ sealed class Phone : IDisposable
     /// O pedido que chegou, a resposta e se algo mudou na tela. O que não confere é ignorado, sem resposta.
     internal (byte[]? Reply, bool News) Hear(ReadOnlySpan<byte> p, EndPoint from)
     {
+        try { return Answer(p, from); }
+        catch (Exception) { return default; } // qualquer um na rede pode mandar qualquer coisa: nada disso pode fechar o launcher
+    }
+
+    (byte[]? Reply, bool News) Answer(ReadOnlySpan<byte> p, EndPoint from)
+    {
         if (p.Length < 5 || !p[..4].SequenceEqual("MTL1"u8)) return default;
+        byte[] shared;
         switch ((char)p[4])
         {
             case 'I': Take(p, from); return default;
@@ -167,27 +175,24 @@ sealed class Phone : IDisposable
                 if (p.SequenceEqual(opened)) return (open, false);
                 var who = Convert.ToHexString(p.Slice(5, 8));
                 if (peer != null || pair != null || links.Find(l => l.Id == who) is not { } link) return default;
-                byte[] key;
-                try { key = ProtectedData.Unprotect(Convert.FromBase64String(link.Key), null, DataProtectionScope.CurrentUser); }
-                catch (CryptographicException) { return default; } // guardada por outro usuário do Windows: é preciso conectar de novo
+                var key = ProtectedData.Unprotect(Convert.FromBase64String(link.Key), null, DataProtectionScope.CurrentUser);
                 byte[] both = [.. nonce, .. p.Slice(13, 16)];
                 if (!Same(p[29..], Sign(key, 'c', both))) return default;
                 (opened, open, session) = (p.ToArray(), [.. "MTL1O"u8, .. Sign(key, 'o', both).AsSpan(0, 16)], Sign(key, 's', both));
                 (peer, on, seen, sent, heard, idle, beat, note) = (from, link, 0, 0, Environment.TickCount64, false, 0, "");
-                try { pad = new VirtualPad(Shake); } catch (InvalidOperationException e) { note = e.Message; }
+                var mine = session;
+                Task.Run(() => Plug(mine));
                 return (open, true);
 
             case 'J' when p.Length > 46 && p.Length > 46 + p[45] && (pair != null || p.SequenceEqual(join)):
                 if (p.SequenceEqual(join)) return (answer, false);
-                join = p.ToArray();
-                byte[] talk = SHA256.HashData([.. Hello(), .. p.Slice(5, 8), .. p[45..]]), shared;
-                try
+                var talk = SHA256.HashData([.. Hello(), .. p.Slice(5, 8), .. p[45..]]);
+                using (var other = ECDiffieHellman.Create())
                 {
-                    using var other = ECDiffieHellman.Create();
                     other.ImportSubjectPublicKeyInfo(p[(46 + p[45])..], out _);
                     shared = pair!.DeriveRawSecretAgreement(other.PublicKey);
                 }
-                catch (CryptographicException) { return default; }
+                join = p.ToArray();
                 var secret = HMACSHA256.HashData(Rfc2898DeriveBytes.Pbkdf2(code, talk, 100000, HashAlgorithmName.SHA256, 32), shared);
                 if (!Same(p.Slice(13, 32), Sign(secret, 'j', talk)))
                 {
@@ -204,6 +209,20 @@ sealed class Phone : IDisposable
                 return (answer, true);
         }
         return default;
+    }
+
+    /// Cria o controle virtual sem parar a conversa com o celular.
+    void Plug(byte[] mine)
+    {
+        VirtualPad? made = null;
+        var why = "";
+        try { made = new VirtualPad(Shake); } catch (InvalidOperationException e) { why = e.Message; }
+        lock (gate)
+        {
+            if (session != mine) { made?.Dispose(); return; } // o celular saiu nesse meio-tempo
+            (pad, note, failed) = (made, why, made == null);
+        }
+        if (made == null) changed();
     }
 
     /// Um comando do controle. Só vale do celular conectado, assinado e mais novo que o último.

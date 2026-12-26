@@ -56,6 +56,8 @@ static class SelfTest
         for (var i = 0; i < 4; i++) phone.Hear(Ask("ERRADO2" + i), here);
         Is(phone.Code == "" && kept.Count == 0, "celular: cinco erros cancelam o código");
         phone.Pair();
+        using (var odd = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384))
+            Is(phone.Hear([.. "MTL1J"u8, .. me, .. new byte[32], 2, (byte)'e', (byte)'u', .. odd.ExportSubjectPublicKeyInfo()], here).Reply == null, "celular: um pedido malfeito é ignorado, sem derrubar o launcher");
         var right = phone.Hear(Ask(phone.Code), here).Reply;
         Is(right is { Length: 37 } && kept is [{ Name: "eu" }] && !kept[0].Key.Contains(Convert.ToBase64String(key)), "celular: o código certo entra, e a chave fica cifrada");
         byte[] both = [.. phone.Hello().AsSpan(13, 16), .. new byte[16]], enter = [.. "MTL1C"u8, .. me, .. new byte[16], .. Mac(key, [(byte)'c', .. both]).AsSpan(0, 16)], bad = [.. enter];
@@ -66,7 +68,9 @@ static class SelfTest
         byte[] forged = [.. press];
         forged[^1] ^= 1;
         Is(!phone.Take(forged, here) && phone.Take(press, here) && !phone.Take(press, here), "celular: comando sem assinatura ou repetido não vale");
-        if (VirtualPad.Installed) Is(phone.Works, "celular: o driver cria o controle virtual");
+        var clock = Stopwatch.StartNew();
+        while (phone.Works == null && clock.ElapsedMilliseconds < 25000) Thread.Sleep(50);
+        if (VirtualPad.Installed) Is(phone.Works == "", $"celular: o driver cria o controle virtual ({clock.ElapsedMilliseconds} ms) {phone.Works}");
         else Console.WriteLine("sem o driver do controle virtual: essa parte não foi testada");
     }
 
