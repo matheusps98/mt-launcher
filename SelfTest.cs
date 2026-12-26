@@ -68,10 +68,13 @@ static class SelfTest
         byte[] forged = [.. press];
         forged[^1] ^= 1;
         Is(!phone.Take(forged, here) && phone.Take(press, here) && !phone.Take(press, here), "celular: comando sem assinatura ou repetido não vale");
+        // o Windows 10 e o 11 trazem o driver da Microsoft para controles Xbox; sem ele, nenhum controle Xbox funciona, virtual ou não
+        var xbox = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", "xusb22.inf"));
         var clock = Stopwatch.StartNew();
-        while (phone.Works == null && clock.ElapsedMilliseconds < 25000) Thread.Sleep(50);
-        if (VirtualPad.Installed) Is(phone.Works == "", $"celular: o driver cria o controle virtual ({clock.ElapsedMilliseconds} ms) {phone.Works}");
-        else Console.WriteLine("sem o driver do controle virtual: essa parte não foi testada");
+        while (xbox && phone.Works == null && clock.ElapsedMilliseconds < 25000) Thread.Sleep(50);
+        if (!xbox) Console.WriteLine($"--    este Windows não traz o driver de controles Xbox ({Environment.OSVersion.Version}): controle virtual não testado");
+        else if (VirtualPad.Installed) Is(phone.Works == "", $"celular: o driver cria o controle virtual ({clock.ElapsedMilliseconds} ms) {phone.Works}");
+        else Console.WriteLine("--    sem o driver do controle virtual, essa parte não foi testada");
     }
 
     static void Profiles()
