@@ -36,6 +36,17 @@ Em Este jogo > Opções de abertura, dá para passar texto ao jogo, como -dx11. 
 
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
 
+## Jogos em nuvem
+
+Ao lado de Adicionar jogos fica Jogos em nuvem, por enquanto com o Xbox Cloud Gaming. A página do Xbox abre dentro do próprio launcher, em tela cheia, e dá para usar com o controle.
+
+- Um toque no botão Xbox vai ao launcher e volta ao jogo, sem recarregar. Segurar fecha. Sem controle, F11 volta ao launcher e Alt + F4 fecha só o jogo em nuvem.
+- Na primeira vez, o aviso de cookies e o login da Microsoft podem precisar de teclado e mouse. Se o Windows usa uma conta da Microsoft, o login pode entrar sozinho com ela.
+- O login fica guardado neste PC, num perfil só dessa página. O launcher não vê a sua senha, e a página não tem acesso ao que o launcher faz no PC.
+- Os perfis, o overlay e os cortes não valem aqui: o jogo roda nos servidores da Microsoft, e o que conta é a sua internet.
+
+Foi testado até a página inicial do Xbox, com um controle simulado e sem entrar em nenhuma conta. Uma partida em nuvem ainda não foi testada.
+
 ## Ao fechar o jogo
 
 O relatório da partida abre sozinho: FPS médio, 1% mais lento, travadas, temperaturas e memória livre, com um gráfico do começo ao fim e o que dá para melhorar. A ficha Partidas guarda as 30 últimas de cada jogo e compara os perfis. Conta só o tempo com o jogo na frente, e partidas com menos de um minuto ficam de fora.

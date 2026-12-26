@@ -58,9 +58,13 @@ p { max-width: 62ch; overflow-wrap: anywhere; } /* o caminho de uma pasta pode n
 .blade[aria-current=true]::after { background: none; border: 2px solid transparent; inset: 60px 12px 12px 74px; }
 .blade[aria-current=true]:focus-visible { outline: none; }
 .blade[aria-current=true]:focus-visible::after { border-color: #eaf1ffb0; }
+.blade.cloud { background: linear-gradient(180deg, #143524, #0b1a1c); }
+.blade.cloud::after { background: none; }
+.blade:is(.add, .cloud) .foot { bottom: 50%; translate: 0 50%; }
+.blade.cloud .ic { width: 40px; height: 40px; color: #6fd37a; }
 .blade.add { width: calc(var(--slice) + 12vh); padding-right: 12vh; background: linear-gradient(180deg, #16294a, #0d1729); } /* a sobra cobre o canto inclinado da tela */
 .blade.add::after { background: none; }
-.blade.add .foot { right: 12vh; bottom: 50%; translate: 0 50%; }
+.blade.add .foot { right: 12vh; }
 .blade.add i { width: 34px; height: 34px; background: linear-gradient(var(--cold) 0 0) center / 100% 3px no-repeat, linear-gradient(var(--cold) 0 0) center / 3px 100% no-repeat; }
 
 /* ---- barra do topo, no lugar da do Windows ---- */
@@ -176,6 +180,17 @@ dialog::backdrop { background: #03060cc9; backdrop-filter: blur(5px); }
 .body { padding: 26px 34px 34px; background: linear-gradient(180deg, var(--panel), var(--deep) 60%); overflow-y: auto; }
 #ask { width: min(500px, 92vw); padding: 30px 32px; background: linear-gradient(180deg, var(--panel), var(--deep)); }
 #ask .row { margin-top: 24px; }
+#cloud { width: min(720px, 94vw); max-height: 92vh; padding: 28px 32px 30px; overflow-y: auto; background: linear-gradient(180deg, var(--panel), var(--deep)); }
+#cloud[open] { display: grid; gap: 14px; justify-items: start; }
+#cloud .head { width: 100%; }
+/* o verde é do serviço, não do launcher */
+.service { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 26px; width: 100%; padding: 26px 30px; text-align: left; border-radius: 3px; background: linear-gradient(104deg, #11692a, #0e3a2a 52%, #12203a); box-shadow: inset 0 0 0 1px #ffffff2b; }
+#cloud .service .key { display: block; grid-row: 1 / 4; width: 84px; height: 84px; margin: 0; }
+.service b { font: 600 27px/1.2 var(--display); }
+.service span { color: #d5e5dc; }
+.service em { display: flex; align-items: center; gap: 9px; margin-top: 8px; font: 600 17px/1.2 var(--display); font-style: normal; }
+.service em .ic { width: 16px; height: 16px; fill: currentColor; }
+.service:hover, .service:focus-visible { background: linear-gradient(104deg, #178a38, #125038 52%, #1a2f55); }
 #pick { width: min(880px, 94vw); max-height: 88vh; padding: 28px 32px 30px; background: linear-gradient(180deg, var(--panel), var(--deep)); }
 #pick[open] { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 16px; }
 #pick output { min-height: 46px; padding: 9px 14px; border: 1px solid var(--cold); border-radius: 3px; background: var(--abyss); font-size: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -317,7 +332,7 @@ body.playing h1 img { max-height: min(23vh, 100vh - 540px); } /* e aqui, por bai
   body.playing .blade { transition: width .42s var(--ease), visibility 0s .42s; }
   .blade > * { transition: opacity .3s, filter .2s; }
   #hot { transition: clip-path .5s linear; } #edge { transition: left .5s linear, opacity .3s; }
-  #sheet[open], #ask[open] { animation: rise .2s var(--ease); }
+  #sheet[open], #ask[open], #cloud[open] { animation: rise .2s var(--ease); }
   .blade.wait { animation: seek 1.3s linear infinite; }
   @keyframes seek { from { background-position: 100% 0; } to { background-position: 0 0; } }
   progress:indeterminate { animation: sweep 1.3s linear infinite; }

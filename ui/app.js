@@ -17,6 +17,7 @@ chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); S.job.ending = true; select(r.id); draw(); toast(`Finalizando ${r.name}`, true); } return; }
   if (data.ev === 'pad') { if (S) { S.pad.on = data.on; S.pad.charge = data.charge; draw(); } return; }
   if (data.ev === 'charge') { if (S) { S.pad.charge = data.charge; draw(); if (low() && !S.job.live) toast(`A bateria do controle está ${data.charge ? 'baixa' : 'acabando'}. Troque as pilhas ou ligue o cabo.`); } return; }
+  if (data.ev === 'cloud') { if (S) { S.cloud = data.id; draw(); target()?.focus({ preventScroll: true }); } return; } // ao trocar de página, o Windows leva o foco para o primeiro botão
   if (data.ev === 'update') { getting = data.pct; return drawNews(); }
   if (data.ev === 'vet') { vetted = data; return drawVet(); }
   if (data.ev === 'big') { if (S) { S.big = data.on; draw(); } return; }
@@ -160,12 +161,13 @@ function hints() {
   const g = game(), f = document.activeElement, r = running();
   if ($('#ask').open) return [[[0], $(`#ask [value=${f?.value === 'no' ? 'no' : 'yes'}]`).textContent], [[1], 'Voltar']];
   if ($('#pick').open) return [[[0], 'Escolher'], [[1], 'Voltar']];
+  if ($('#cloud').open) return [[[0], f?.dataset.act === 'stream' ? S.cloud ? 'Voltar ao jogo' : 'Abrir' : 'Escolher'], [[1], 'Voltar']];
   if (sheet) return [[[0], f?.matches('input') ? 'Escrever' : 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
   if (!g) return [[[0], 'Escolher pasta']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
   if (S.job.ending && r === g) return [[[4, 5], 'Passar jogos']];
-  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.act === 'scan' ? 'Atualizar lista' : on.sheet ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
-  return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], [[8], S.big ? 'Sair do Big Picture' : 'Big Picture'], ...(r ? [[[16], `Segure para finalizar ${r.name}`]] : [])];
+  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.act === 'cloud' ? 'Jogos em nuvem' : on.act === 'scan' ? 'Atualizar lista' : on.sheet ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
+  return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], [[8], S.big ? 'Sair do Big Picture' : 'Big Picture'], ...(r || cloud() ? [[[16], `Segure para finalizar ${(r || cloud()).name}`]] : [])];
 }
 function drawHints() {
   const on = padOn(), bar = $('#hints');
@@ -195,6 +197,7 @@ function draw() {
     $('#dock').innerHTML = !g ? '' : tags(g).map(([id, name, text, warn]) => `<button class="cell${warn ? ' warn' : ''}" data-sheet="${id}">${ic(id)}<small>${name}</small><b>${esc(text)}</b></button>`).join('');
   }
   if (sheet && !f?.matches('#sheet input')) drawSheet(); // não apaga o que está sendo digitado
+  if ($('#cloud').open) drawCloud();
   drawHints();
   const now = document.activeElement;
   if (now === document.body || !shown(now)) ([...(modal() ?? document).querySelectorAll('button:enabled')].find(b => JSON.stringify(b.dataset) === key && shown(b)) ?? target())?.focus({ preventScroll: true, focusVisible });
@@ -202,7 +205,7 @@ function draw() {
 
 let stores = []; // jogos da Steam e da Epic que ainda não estão na lista
 const storeText = () => `${stores.length} ${stores.length > 1 ? 'jogos' : 'jogo'} da ${[...new Set(stores.map(s => s.from))].join(' e da ')}`;
-const empty = () => `<h1>Adicione seus jogos</h1><p>${stores.length ? `Achei ${storeText()} neste PC. Também dá para escolher a pasta de um HD externo.` : 'Conecte o HD externo e escolha a pasta onde os jogos ficam. Cada subpasta vira um jogo.'}</p><div class="launch">${btn('add', stores.length ? 'Adicionar jogos' : 'Escolher pasta', 'play')}</div>`;
+const empty = () => `<h1>Adicione seus jogos</h1><p>${stores.length ? `Achei ${storeText()} neste PC. Também dá para escolher a pasta de um HD externo.` : 'Conecte o HD externo e escolha a pasta onde os jogos ficam. Cada subpasta vira um jogo.'}</p><div class="launch">${btn('add', stores.length ? 'Adicionar jogos' : 'Escolher pasta', 'play')}${btn('cloud', 'Jogos em nuvem')}</div>`;
 
 const ic = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 function front(g) {
@@ -293,15 +296,28 @@ function drawGames(g) {
     b.ariaLabel = [x === g ? `Jogar ${x.name}` : x.name, mark].filter(Boolean).join(', ');
     return b;
   });
-  let add = track.querySelector('[data-act=add]');
-  if (!add) { add = document.createElement('button'); add.className = 'blade add'; add.dataset.act = 'add'; }
-  const offer = `<span class="foot"><i></i>Adicionar jogos${stores.length ? `<span class="mark good">Achei ${storeText()}</span>` : ''}</span>`;
-  if (add.html !== offer) add.innerHTML = add.html = offer;
-  row.push(add);
+  const extra = (act, html, good) => {
+    let b = track.querySelector(`[data-act=${act}]`);
+    if (!b) { b = document.createElement('button'); b.className = 'blade ' + act; b.dataset.act = act; }
+    html = `<span class="foot">${html}${good ? `<span class="mark good">${good}</span>` : ''}</span>`;
+    if (b.html !== html) b.innerHTML = b.html = html;
+    return b;
+  };
+  row.push(extra('cloud', ic('nuvem') + 'Jogos em nuvem', cloud() && 'Aberto'), extra('add', '<i></i>Adicionar jogos', stores.length && `Achei ${storeText()}`));
   for (const [id, b] of blades) if (!row.includes(b)) { watch.unobserve(b); blades.delete(id); near.delete(id); }
   if (row.length !== track.children.length || row.some((b, i) => b !== track.children[i])) track.replaceChildren(...row);
   track.style.setProperty('--i', S.games.indexOf(g));
-  track.style.setProperty('--rest', S.games.length - S.games.indexOf(g));
+  track.style.setProperty('--rest', S.games.length + 1 - S.games.indexOf(g));
+}
+
+// ---- jogos em nuvem ----
+const cloud = () => S.clouds.find(c => c.id === S.cloud); // aberto, na tela ou atrás do launcher
+function drawCloud() {
+  $('#cloud').innerHTML = `<div class="head"><h2 id="cloudTitle">Jogos em nuvem</h2>${btn('leave', key(1) + 'Voltar', 'btn quiet')}</div>
+  ${S.clouds.map(c => `<button class="service" data-act="stream" data-cloud="${c.id}">${key(16)}<b>${esc(c.name)}</b><span>${esc(c.about)}</span><em>${ic('play')}${S.cloud === c.id ? 'Voltar ao jogo' : 'Abrir em tela cheia'}</em></button>`).join('')}
+  ${cloud() ? btn('cloudOff', `Fechar o ${esc(cloud().name)}`, 'btn end') : ''}
+  <p class="dim">Na primeira vez, use o teclado e o mouse para entrar com a sua conta da Microsoft. O login fica guardado neste PC, só no launcher. Os jogos disponíveis dependem da sua conta.</p>
+  <p class="dim">${S.pad.hold ? 'Lá dentro, um toque no botão Xbox vai ao launcher e volta. Segurar fecha.' : 'Lá dentro, F11 volta ao launcher e Alt + F4 fecha. O botão Xbox está desligado em Ajustes > Controle.'}</p>`;
 }
 
 // ---- modais ----
@@ -458,8 +474,17 @@ const actions = {
       swapping = false;
       if (!closed) return;
     }
+    if (cloud() && !await ask(`Fechar o ${cloud().name} e abrir ${next.name}?`, 'Fechar e abrir')) return;
     session = work('play');
   },
+  cloud: () => { drawCloud(); $('#cloud').showModal(); target().focus({ preventScroll: true }); drawHints(); },
+  leave: () => $('#cloud').close(),
+  stream: async d => {
+    const r = running(), c = S.clouds.find(c => c.id === d.cloud);
+    if (r && (!await ask(`Finalizar ${r.name} e abrir o ${c.name}? O que não foi salvo em ${r.name} se perde.`, 'Finalizar e abrir') || !await endGame())) return;
+    act('cloud', { cloud: c.id });
+  },
+  cloudOff: () => act('cloudOff', {}),
   back: () => S.job.ending || call('back'),
   end: async () => { const r = running(); if (r && !S.job.ending && await ask(`Finalizar ${r.name}? O que não foi salvo no jogo se perde.`, 'Finalizar jogo')) endGame(); },
   toSsd: () => work('toSsd', 'Cópia pronta. O jogo agora abre do SSD.'),
@@ -616,8 +641,8 @@ addEventListener('pointermove', e => {
 });
 
 // ---- teclado e controle: o foco anda para o botão mais próximo na direção apertada ----
-const modal = () => $('#ask[open]') ?? $('#pick[open]') ?? $('#sheet[open]');
-const target = () => modal() ? modal().querySelector('.body [aria-checked=true]:enabled, .part button:enabled, [value=yes]') ?? modal().querySelector('button') : playing() ? $('.play:enabled') : $('.blade[aria-current=true]') ?? $('.play:enabled');
+const modal = () => $('#ask[open]') ?? $('#pick[open]') ?? $('#cloud[open]') ?? $('#sheet[open]');
+const target = () => modal() ? modal().querySelector('.body [aria-checked=true]:enabled, .part button:enabled, .service, [value=yes]') ?? modal().querySelector('button') : playing() ? $('.play:enabled') : $('.blade[aria-current=true]') ?? $('.play:enabled');
 function move(dx, dy) {
   const from = document.activeElement, all = [...(modal() ?? document).querySelectorAll(':is(button, input):enabled:not([tabindex="-1"])')].filter(shown);
   if (!all.includes(from)) return target()?.focus();

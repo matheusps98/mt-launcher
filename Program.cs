@@ -69,7 +69,11 @@ class Main : Form
         var window = Handle; // a leitura do controle roda fora da janela e só manda mensagens para ela
         new Thread(() => Pad.Listen(closing, (does, value) => PostMessage(window, PadMessage, (int)does, value))) { IsBackground = true }.Start();
         if (Pad.AgentOn) Pad.StartAgent(); // uma atualização pode ter encerrado o que fica em segundo plano
-        FormClosing += (_, _) => { if (jobKind != "play") job?.Cancel(); };
+        FormClosing += (_, e) =>
+        {
+            if (Streaming && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; CloseCloud(); return; } // Alt+F4 fecha só o jogo em nuvem
+            if (jobKind != "play") job?.Cancel();
+        };
         FormClosed += (_, _) => { closing.Set(); if (jobKind == "play") lib.EndSession(); }; // fechar no meio do jogo também devolve tudo
     }
 
@@ -92,25 +96,30 @@ class Main : Form
 
     async void OnShortcut(Shortcut does, int value)
     {
-        var name = jobLive ? lib.Find(jobGame).Name : "";
-        ring.Update(does == Shortcut.Hold ? value : 0, name == "" ? "Segure para abrir o MT Launcher" : $"Segure para finalizar {name}", lib.GameWindow);
+        var name = stream != null ? cloud!.Name : jobLive ? lib.Find(jobGame).Name : "";
+        var over = Streaming ? Handle : lib.GameWindow;
+        ring.Update(does == Shortcut.Hold ? value : 0, name == "" ? "Segure para abrir o MT Launcher" : $"Segure para finalizar {name}", over);
         switch (does)
         {
             case Shortcut.Show: Front(); break;
             case Shortcut.Menu:
                 if (Environment.TickCount64 - leftAt < 500) break; // a página já atendeu o Menu deste mesmo aperto
-                if (jobLive && ActiveForm == this && WindowState != FormWindowState.Minimized) BackToGame(); else Front();
+                if (ActiveForm != this || WindowState == FormWindowState.Minimized) Front();
+                else if (stream != null) ShowCloud(!Streaming);
+                else if (jobLive) BackToGame();
+                else Front();
                 break;
             case Shortcut.Stats: lib.Stats?.Flip(); break;
             // o navegador só mostra um controle à página depois do primeiro botão
             case Shortcut.Found: Post(new { ev = "pad", on = padOn = value == 1, charge = charge = -1 }); break;
             case Shortcut.Charge:
                 Post(new { ev = "charge", charge = charge = value });
-                if (jobLive && value is 0 or 1) note.Say(value == 0 ? "A bateria do controle está acabando" : "A bateria do controle está baixa", lib.GameWindow, true);
+                if ((jobLive || Streaming) && value is 0 or 1) note.Say(value == 0 ? "A bateria do controle está acabando" : "A bateria do controle está baixa", over, true);
                 break;
             case Shortcut.VolumeUp or Shortcut.VolumeDown or Shortcut.Mute: Pad.Volume(does); break;
             case Shortcut.Home:
                 Front();
+                if (stream != null) { CloseCloud(true); break; }
                 Big(true); // quem chamou está com o controle na mão
                 if (name == "") break;
                 Post(new { ev = "ending" });
@@ -153,7 +162,68 @@ class Main : Form
         if (WindowState == FormWindowState.Minimized) WindowState = before;
         Turn.Give(Handle);
         BringToFront();
-        web.Focus();
+        (Streaming ? stream! : web).Focus();
+    }
+
+    // ---- jogos em nuvem: outra página, por cima da do launcher ----
+    WebView2? stream; // aberta, na tela ou escondida atrás do launcher
+    Cloud? cloud;
+    bool bigBefore;
+    bool Streaming => stream is { Visible: true };
+
+    /// É uma página da internet: não recebe as mensagens que mexem no driver e no disco, e o login fica num perfil só dela.
+    async Task OpenCloud(Cloud c)
+    {
+        if (stream != null) { ShowCloud(true); return; }
+        (cloud, bigBefore) = (c, big);
+        var view = stream = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+        Controls.Add(view);
+        ShowCloud(true);
+        try
+        {
+            var env = web.CoreWebView2.Environment;
+            var own = env.CreateCoreWebView2ControllerOptions();
+            own.ProfileName = "nuvem";
+            await view.EnsureCoreWebView2Async(env, own);
+        }
+        catch (Exception) when (stream != view) { return; } // fecharam antes de abrir
+        catch (Exception e) { CloseCloud(); throw new InvalidOperationException($"Não deu para abrir o {c.Name}: {e.Message}"); }
+        view.KeyDown += (_, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; ShowCloud(false); } };
+        var core = view.CoreWebView2;
+        core.Settings.IsStatusBarEnabled = false;
+        var loaded = false; // depois da primeira página, um erro é do site, que mostra o dele
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (!(loaded |= e.IsSuccess) && e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted)) // interrompida para ir a outra página não é falha
+            {
+                BeginInvoke(() => { if (stream == view) CloseCloud(); }); // não dá para descartar a página de dentro do aviso dela
+                Post(new { ev = "error", text = $"O {c.Name} não respondeu. Confira a internet e tente de novo." });
+            }
+            else if (view.Source.Host == "login.live.com") note.Say("Para entrar na conta, use o teclado e o mouse. É só na primeira vez.", Handle);
+        };
+        core.Navigate(c.Url);
+        note.Say(lib.C.PadHold > 0 ? "Toque no botão Xbox para voltar ao launcher. Segure para fechar." : "Aperte F11 para voltar ao launcher", Handle);
+    }
+
+    void ShowCloud(bool on)
+    {
+        if (on) Big(true);
+        stream!.Visible = on;
+        web.Visible = !on; // escondida, a página do launcher deixa de ouvir o controle, e a do jogo também
+        if (on) stream.BringToFront();
+        (on ? stream : web).Focus();
+        Post(new { ev = "cloud", id = cloud!.Id });
+    }
+
+    void CloseCloud(bool keepBig = false)
+    {
+        if (stream is not { } view) return;
+        ShowCloud(false);
+        (stream, cloud) = (null, null);
+        Controls.Remove(view);
+        view.Dispose();
+        Big(keepBig || bigBefore);
+        Post(new { ev = "cloud", id = "" });
     }
 
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
@@ -179,7 +249,8 @@ class Main : Form
 
     async Task Start()
     {
-        await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Library.Data, "webview")));
+        await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Library.Data, "webview"),
+            new() { AllowSingleSignOnUsingOSPrimaryAccount = true })); // nos jogos em nuvem, entra com a conta Microsoft do Windows, se houver
         var core = web.CoreWebView2;
         core.SetVirtualHostNameToFolderMapping("launcher.example", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
         core.SetVirtualHostNameToFolderMapping("art.example", Library.ArtDir, CoreWebView2HostResourceAccessKind.DenyCors);
@@ -300,7 +371,13 @@ class Main : Form
             case "art": return await lib.Art.Get(G(), Str("kind"));
             case "toSsd": return await Run("copy", G(), ct => lib.CopyToSsd(G(), Copying, ct));
             case "dropSsd": return await Run("copy", G(), ct => lib.DropSsd(G(), Copying, ct));
+            case "cloud":
+                if (jobKind == "play") throw new InvalidOperationException("Feche o jogo antes de abrir os jogos em nuvem.");
+                await OpenCloud(Cloud.All.First(c => c.Id == Str("cloud")));
+                break;
+            case "cloudOff": CloseCloud(); break;
             case "play":
+                CloseCloud();
                 return await Run("play", G(), async _ =>
                 {
                     try
@@ -431,7 +508,7 @@ class Main : Form
     protected override async void OnSizeChanged(EventArgs e)
     {
         base.OnSizeChanged(e);
-        if (web.CoreWebView2 is not { } core) return;
+        if (web.CoreWebView2 is not { } core || Streaming) return;
         var rest = jobLive && WindowState == FormWindowState.Minimized;
         if (rest != web.Visible) return;
         web.Visible = !rest;
@@ -479,7 +556,7 @@ class Main : Form
         return new
         {
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
-            settings = Settings.All, cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
+            settings = Settings.All, clouds = Cloud.All, cloud = cloud?.Id ?? "", cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, lib.C.SavesTo, battery = new { has = !SystemInformation.PowerStatus.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery), profile = lib.C.BatteryProfile }, pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
             games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, x.g.Args, x.g.Store, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
