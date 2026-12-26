@@ -568,6 +568,7 @@ static class SelfTest
             Is(watch.ElapsedMilliseconds < 5000, $"lê as falhas de disco do Windows em {watch.ElapsedMilliseconds} ms ({(failing ? "há" : "sem")} falhas no último dia)");
             var (faults, lastFault) = Drives.Faults();
             Is(faults == 0 == (lastFault == null) && (!failing || faults > 0), $"conta as falhas de disco do mês: {faults}");
+            Is(Ultra.Programs().All(a => a.Name != "" && (a.Path.StartsWith(@"shell:AppsFolder\") || File.Exists(a.Path))), "sabe por onde reabrir cada programa com janela");
             var (free, heavy) = Ultra.Crowd();
             Is(free > 0 && heavy.Length <= 2 && heavy.All(h => h.Bytes > 700L << 20 && h.Name != "" && h.Id != Process.GetCurrentProcess().ProcessName), $"aviso de memória só aponta programas pesados com janela ({heavy.Length} agora)");
             var freed = Ultra.FreeMemory(@"C:\nenhum-jogo");

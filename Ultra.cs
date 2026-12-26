@@ -1,12 +1,13 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 
 /// Modo ultra desempenho, sem precisar de administrador: energia no máximo e o resto do sistema em segundo plano.
 static class Ultra
 {
-    const string Plan = "6c1b5c0e-6f0b-4b0a-9b52-7d3a4e1f9a21", Ultimate = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+    public const string Plan = "6c1b5c0e-6f0b-4b0a-9b52-7d3a4e1f9a21", Ultimate = "e9a42b02-d5df-448d-aa00-03f14749eb61";
     // Voz, gravação, som, lojas e o próprio Windows continuam com prioridade normal.
     static readonly Regex Keep = new("^(explorer|dwm|sihost|ctfmon|audiodg|rundll32|TextInputHost|ShellExperienceHost|StartMenuExperienceHost|SearchHost|ApplicationFrameHost|RuntimeBroker|MTLauncher|nv.*|NVIDIA.*|steam.*|Epic.*|EA.*|Origin.*|Ubisoft.*|upc|GOG.*|Galaxy.*|Battle\\.net.*|Xbox.*|Game.*|Discord.*|obs.*|Teams.*|ms-teams|TeamSpeak.*|ts3.*|Mumble.*|Zoom.*|Spotify.*|Razer.*|LG.*|Logi.*|DS4.*|reWASD.*|.*anticheat.*|BEService|vgtray)$", RegexOptions.IgnoreCase);
 
@@ -88,26 +89,80 @@ static class Ultra
             catch (Exception e) when (e is Win32Exception or InvalidOperationException or ArgumentException) { } // já fechado
     }
 
-    public record Heavy(string Id, string Name, long Bytes);
+    public record Heavy(string Id, string Name, long Bytes, string Path);
 
-    /// Com menos de 6 GB livres, os programas com janela que mais ocupam memória. Os processos de um mesmo programa contam juntos.
+    /// Com menos de 6 GB livres, os programas com janela que mais ocupam memória.
     public static (long Free, Heavy[] Apps) Crowd()
     {
         var free = (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory;
-        if (free > 6L << 30) return (free, []);
+        return (free, free > 6L << 30 ? [] : [.. Programs().Where(a => a.Bytes > 700L << 20).Take(2)]);
+    }
+
+    /// Os programas do usuário com janela, do que mais ocupa memória ao que menos ocupa. Os processos de um mesmo programa contam juntos.
+    public static Heavy[] Programs()
+    {
         using var me = Process.GetCurrentProcess();
-        Dictionary<string, (long Bytes, string? Name)> all = [];
+        Dictionary<string, (long Bytes, string? Name, string Path)> all = [];
         foreach (var p in Process.GetProcesses())
             using (p)
                 try
                 {
                     if (p.SessionId != me.SessionId || Keep.IsMatch(p.ProcessName)) continue;
-                    var (bytes, name) = all.GetValueOrDefault(p.ProcessName);
-                    if (p.MainWindowHandle != 0) name ??= p.MainModule?.FileVersionInfo.FileDescription is { Length: > 0 } text ? text : p.ProcessName;
-                    all[p.ProcessName] = (bytes + Math.Min(p.WorkingSet64, p.PrivateMemorySize64), name); // o menor dos dois não conta de novo o que é dividido entre processos
+                    var (bytes, name, path) = all.GetValueOrDefault(p.ProcessName);
+                    if (p.MainWindowHandle != 0 && name == null && p.MainModule is { } main) (name, path) = (main.FileVersionInfo.FileDescription is { Length: > 0 } text ? text : p.ProcessName, Address(p, main.FileName));
+                    all[p.ProcessName] = (bytes + Math.Min(p.WorkingSet64, p.PrivateMemorySize64), name, path); // o menor dos dois não conta de novo o que é dividido entre processos
                 }
                 catch (Exception e) when (e is Win32Exception or InvalidOperationException) { } // protegido ou já fechado
-        return (free, [.. all.Where(a => a.Value.Name != null && a.Value.Bytes > 700L << 20).OrderByDescending(a => a.Value.Bytes).Take(2).Select(a => new Heavy(a.Key, a.Value.Name!, a.Value.Bytes))]);
+        return [.. all.Where(a => a.Value.Name != null).OrderByDescending(a => a.Value.Bytes).Select(a => new Heavy(a.Key, a.Value.Name!, a.Value.Bytes, a.Value.Path))];
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder id);
+
+    /// Por onde abrir o programa de novo. Os da loja da Microsoft não abrem pelo arquivo.
+    static string Address(Process p, string file)
+    {
+        var length = 256;
+        var id = new StringBuilder(length);
+        return GetApplicationUserModelId(p.Handle, ref length, id) == 0 ? @"shell:AppsFolder\" + id : file;
+    }
+
+    // shortcut: só na memória; se o launcher cair no meio do jogo, os programas não voltam sozinhos
+    static readonly List<Heavy> shut = [];
+
+    /// Fecha os programas escolhidos que estiverem abertos e anota para reabrir. Devolve quantos fecharam e o nome dos que ficaram.
+    public static async Task<(int Gone, string[] Stayed)> Shut(ICollection<string> ids)
+    {
+        Heavy[] Open() => [.. Programs().Where(a => ids.Contains(a.Id))];
+        var open = await Task.Run(Open);
+        shut.AddRange(open);
+        await Task.WhenAll(open.Select(a => CloseApp(a.Id)));
+        var left = await Task.Run(Open);
+        for (int i = 0; i < 8 && left.Length > 0; i++, left = await Task.Run(Open)) await Task.Delay(500); // alguns demoram a guardar o que estavam fazendo
+        return (open.Length - left.Length, [.. left.Select(a => a.Name)]);
+    }
+
+    [DllImport("user32.dll")] static extern bool LockSetForegroundWindow(uint how);
+
+    /// Por 15 s, os programas que voltam abrem atrás do launcher. O Windows desfaz antes disso no primeiro Alt ou clique em outra janela.
+    public static void Hold(bool on)
+    {
+        LockSetForegroundWindow(on ? 1u : 2u);
+        if (on) Task.Delay(15000).ContinueWith(_ => Hold(false));
+    }
+
+    /// Reabre o que foi fechado, menos o que já está aberto. Minimizado, nos programas que aceitam o pedido.
+    public static void Reopen()
+    {
+        if (shut.Count == 0) return;
+        var open = Programs().Select(a => a.Id).ToHashSet();
+        foreach (var a in shut.Where(a => !open.Contains(a.Id)))
+            try
+            {
+                var store = a.Path.StartsWith("shell:");
+                Process.Start(new ProcessStartInfo(store ? "explorer.exe" : a.Path, store ? a.Path : "") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = store ? "" : Path.GetDirectoryName(a.Path)! })?.Dispose();
+            }
+            catch (Win32Exception) { } // desinstalado ou atualizado no meio do jogo
+        shut.Clear();
     }
 
     /// Fecha as janelas do programa como no X delas: se houver algo por salvar, ele pergunta.

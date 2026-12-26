@@ -11,12 +11,13 @@ O instalador não tem assinatura digital, então o Windows pode mostrar "O Windo
 ## O que ele faz ao apertar Jogar
 
 - **Perfis:** Mais FPS, Equilibrado, Mais qualidade, Silencioso (ventoinhas no automático e até 60 FPS) e Sem otimização, todos editáveis. Gravam no driver NVIDIA o modo e o modelo do DLSS, V-Sync, limite de FPS, latência e energia, só para aquele jogo.
-- **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War e Batman: Arkham Knight.
+- **Otimizar para este PC:** você escolhe o FPS e o launcher muda a qualidade do próprio jogo (sombras, texturas, reflexos, resolução interna) até chegar lá. Por enquanto, em God of War, Batman: Arkham Knight e Cyberpunk 2077.
 - **Análise e cortes para PC fraco:** antes da primeira partida, o launcher olha o jogo e mostra o que dá para tirar da imagem, da profundidade de campo aos personagens de massinha.
 - **Pré-carga:** aprende quais arquivos o jogo usa para abrir e, da segunda vez em diante, lê esses arquivos do HD na frente dele, sem fazer você esperar. O ganho é pequeno: num HD USB, com nada na memória, o God of War chegou ao menu em 70 e 71 s, contra 74, 75 e 76 s sem ela. No Batman, mesmo com tudo já na memória, o ganho não passou de 4 s.
 - **Conferência antecipada:** alguns jogos passam por milhares de arquivos ao abrir, e o antivírus do Windows confere cada um. Num HD isso vira uma parada longa. Com o jogo escolhido na tela, o launcher já vai abrindo esses arquivos, para o antivírus terminar antes. Os números estão mais abaixo.
 - **Shaders:** avisa quando um driver novo vai forçar a recompilação, pode tirar o limite do cache do driver e, em jogos Unreal 4 e 5, pede que os shaders sejam criados no carregamento.
 - **Modo ultra desempenho:** energia no máximo, programas em segundo plano no modo econômico, memória devolvida por eles quando sobra pouca e, nos Dell G e Alienware, ventoinhas no modo mais forte (o mesmo da tecla G). Tudo volta ao que era quando o jogo fecha.
+- **Fechar programas ao jogar:** em Ajustes > Desempenho, você marca os programas que devem fechar quando um jogo abre. Eles voltam quando o jogo fecha. Se um deles perguntar se quer salvar, fica aberto. Programas que estão só ao lado do relógio não entram: no modo ultra, eles já devolvem a memória que não estão usando. Se o launcher cair no meio do jogo, eles não voltam sozinhos.
 - **Overlay:** FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas numa faixa fina. `Ctrl + Shift + O` mostra e esconde. O nome em azul é quem está segurando o FPS. Sem placa NVIDIA, da placa aparece só o uso.
 - **Avisos durante o jogo:** uma vez por partida, quando sobra menos de 0,5 GB de memória, quando a placa ou o processador esquentam demais e quando o notebook sai da tomada. A temperatura da placa só é lida em NVIDIA, e a do processador precisa da permissão de administrador.
 - **Fora da tomada:** em Perfis, dá para escolher um perfil que entra sozinho quando o notebook está na bateria.
@@ -74,7 +75,7 @@ Ou seja, só ajuda se o jogo ficar um pouco na tela antes. Quando o antivírus a
 Fica em Ajustes > Imagem e vem desligado. São cinco níveis, de Mínimo a Máximo.
 
 - O primeiro nível sai da memória da placa de vídeo. Depois, quem decide é a medição: se a partida ficou abaixo do FPS escolhido, a próxima abre um ou dois níveis abaixo; se sobrou desempenho, um acima. Partidas com menos de 2 minutos ou na bateria não contam.
-- No God of War, com placa RTX usa DLSS; nas outras, inclusive vídeo integrado, usa FSR. O Batman não tem nenhum dos dois, então o nível Mínimo baixa a resolução da tela enquanto ele está aberto.
+- No God of War, com placa RTX usa DLSS; nas outras, inclusive vídeo integrado, usa FSR. No Cyberpunk também, e o ray tracing fica desligado em todos os níveis; nele, só a gravação dos ajustes foi testada, sem abrir o jogo para medir. O Batman não tem nenhum dos dois, então o nível Mínimo baixa a resolução da tela enquanto ele está aberto.
 - Só muda ajustes que o menu do jogo também muda, no arquivo do próprio jogo. Os originais ficam guardados e voltam quando você escolhe "Não mexer".
 - Um jogo que exige mais do que o computador tem continua pesado até no nível Mínimo.
 
@@ -122,7 +123,7 @@ O God of War triplica, mas continua lento demais para jogar nesse vídeo. O laun
 
 | Jogo | O que dá para tirar |
 |---|---|
-| God of War, Batman: Arkham Knight, Cities: Skylines II | O que o arquivo de ajustes do jogo permite |
+| God of War, Batman: Arkham Knight, Cities: Skylines II, Cyberpunk 2077 | O que o arquivo de ajustes do jogo permite |
 | Outros em Unreal Engine 3 | O que o arquivo de ajustes do jogo permite |
 | Unreal Engine 4 e 5 | Quase tudo, depois de abrir o jogo uma vez |
 | Outros motores | Só a resolução da tela |

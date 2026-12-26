@@ -303,12 +303,16 @@ class Main : Form
             case "play":
                 return await Run("play", G(), async _ =>
                 {
-                    await lib.Play(G(), (step, state, text, pct) =>
+                    try
                     {
-                        Report(step, state, text, pct);
-                        if (state == "live") { jobLive = true; BeginInvoke(() => Playing(true)); }
-                    });
-                    Playing(false);
+                        await lib.Play(G(), (step, state, text, pct) =>
+                        {
+                            Report(step, state, text, pct);
+                            if (state == "live") { jobLive = true; BeginInvoke(() => Playing(true)); }
+                        });
+                        Playing(false);
+                    }
+                    finally { if (lib.C.Shut.Count > 0) Ultra.Hold(true); }
                     KeepSaves(G());
                 });
             case "keepSaves":
@@ -329,6 +333,14 @@ class Main : Form
             case "crowd": { var (free, apps) = await Task.Run(Ultra.Crowd); return new { free, apps }; }
             case "closeApp":
                 if (await Task.Run(Ultra.Crowd) is var crowd && crowd.Apps.Any(x => x.Id == Str("app"))) await Ultra.CloseApp(Str("app"));
+                return null;
+            case "programs":
+                var programs = (await Task.Run(Ultra.Programs)).Where(x => !lib.C.Games.Any(g => x.Path.StartsWith(g.Root + '\\', StringComparison.OrdinalIgnoreCase) || x.Path.StartsWith(lib.SsdDir(g) + '\\', StringComparison.OrdinalIgnoreCase))).ToArray();
+                return programs.Select(x => new { x.Id, x.Name, x.Bytes, On = lib.C.Shut.ContainsKey(x.Id) })
+                    .Concat(lib.C.Shut.Where(x => programs.All(o => o.Id != x.Key)).Select(x => new { Id = x.Key, Name = x.Value, Bytes = 0L, On = true }));
+            case "shut":
+                if (!lib.C.Shut.Remove(Str("app"))) lib.C.Shut[Str("app")] = Str("name");
+                lib.Save();
                 return null;
             case "vet": { var g = G(); if (job == null) lib.Vet(g, pct => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => Post(new { ev = "vet", game = g.Id, pct })); }); return null; }
             case "cancel": job?.Cancel(); return null;

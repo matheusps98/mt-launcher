@@ -50,7 +50,7 @@ static class Settings
             [new("jogo", "Do jogo"), new("on", "Ligada", [(0x007BA09E, 1)])]),
         new("prio", "Desempenho", "Prioridade do jogo", "", [new("normal", "Normal"), new("alta", "Alta")]),
         new("plan", "Desempenho", "Plano de energia", "Vale só enquanto o jogo está aberto. No automático, o modo ultra usa o máximo do Windows.",
-            [new("", "Automático"), .. PowerPlans()]),
+            [new("", "Automático"), .. PowerPlans().Where(x => x.V != Ultra.Plan)]), // o do modo ultra só existe durante o jogo
 
         new("ov", "Overlay", "Estatísticas por cima do jogo", "Ctrl + Shift + O mostra e esconde. Aparece em janela sem borda e na maioria dos jogos em tela cheia. O nome em azul é quem está segurando o FPS.",
             [new("linha", "Faixa"), new("bloco", "Bloco"), new("fps", "Só FPS"), new("off", "Desligado")]),

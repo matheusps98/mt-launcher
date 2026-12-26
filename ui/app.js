@@ -311,6 +311,10 @@ const part = (...html) => `<div class="part">${html.join('')}</div>`;
 const tuning = g => g.tunable && value(profileOf(g), 'tune') !== '0';
 const tuneNote = g => !g.tunable ? `<p class="locked">O nível automático só existe em God of War, Batman: Arkham Knight e Cyberpunk 2077. Para ${esc(g.name)}, escolha o que tirar na análise.</p><button data-sheet="analise" class="btn">Abrir a análise</button>`
   : !tuning(g) ? '' : `<p class="level">${g.tune?.goal === +value(profileOf(g), 'tune') ? esc(g.tune.note || `Nível ${g.tune.name}. Jogue pelo menos 2 minutos e o launcher mede se está certo.`) : 'O nível é escolhido quando você apertar Jogar.'}</p>${g.tuned ? btn('untune', 'Voltar aos ajustes originais', 'btn quiet') : ''}`;
+let programs; // os abertos agora e os já escolhidos para fechar ao jogar
+const shutList = () => part(`<div class="name">Fechar ao jogar</div><p class="dim">Os marcados fecham quando um jogo abre e voltam quando ele fecha, menos no perfil Sem otimização. Se algo não estiver salvo, o programa pergunta e fica aberto. O navegador só volta com as abas se estiver configurado para isso. Programas que estão só ao lado do relógio não aparecem aqui.</p>`,
+  !programs ? '<p>Vendo o que está aberto</p>' : programs.length ? `<div class="cuts">${programs.map(p => `<button class="cut" data-shut="${esc(p.id)}" aria-pressed="${p.on}"><b>${esc(p.name)}</b><span>${p.bytes ? gb(p.bytes) + ' de memória' : 'Fechado agora'}</span></button>`).join('')}</div>` : '<p>Nenhum programa com janela está aberto agora.</p>');
+function toggleShut(id) { const p = programs.find(p => p.id === id); p.on = !p.on; draw(); return call('shut', { app: id, name: p.name }); }
 function settingsSheet(group, g) {
   const p = profileOf(g);
   return `<p class="dim">Perfil ${esc(p.name)}. Vale para todos os jogos que usam este perfil, na próxima vez que você apertar Jogar.</p>
@@ -318,7 +322,7 @@ function settingsSheet(group, g) {
     const alien = s.driver && !S.gpu.name, off = alien || S.gpu.gen < s.minGen;
     return `<div class="set"><div class="name">${esc(s.label)}</div><p class="dim">${esc(s.help)}</p>${seg(s.key, s.options, off ? s.options[0].v : value(p, s.key), off)}
       ${alien ? '<p class="locked">Só funciona com placa NVIDIA.</p>' : off ? `<p class="locked">Exige RTX ${s.minGen} ou mais nova. A sua é ${esc(S.gpu.name.replace('NVIDIA GeForce ', ''))}.</p>` : ''}${s.key === 'tune' ? tuneNote(g) : ''}</div>`;
-  }).join('')}${group === 'Overlay' ? part('<p class="dim">Mostra FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas. FPS e temperatura do processador precisam da permissão de administrador.</p>', btn('overlay', 'Ver exemplo na tela')) : ''}`;
+  }).join('')}${group === 'Overlay' ? part('<p class="dim">Mostra FPS, 1% mais lento, gráfico de quadros, placa, processador, memória e ventoinhas. FPS e temperatura do processador precisam da permissão de administrador.</p>', btn('overlay', 'Ver exemplo na tela')) : ''}${group === 'Desempenho' ? shutList() : ''}`;
 }
 // Xbox One S branco, visto de frente
 const PADSVG = (() => {
@@ -396,6 +400,7 @@ function openSheet(name) {
   if (!$('#sheet').open) byCell = !!document.activeElement.closest('[data-sheet]');
   sheet = lastSheet = name;
   if (name === 'analise') analyze(game());
+  if (name === 'Desempenho') call('programs').then(p => { programs = p; draw(); });
   if (name === 'arquivos') call('faults').then(f => { faults = f; draw(); });
   drawSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
@@ -577,6 +582,7 @@ document.addEventListener('click', e => {
   else if (d.sheet) openSheet(d.sheet);
   else if (d.seg) choose(d.seg, d.v);
   else if (d.cut) toggleCut(d.cut);
+  else if (d.shut) toggleShut(d.shut);
   else if (d.match) { match = +d.match; draw(); $('.plot')?.scrollIntoView({ block: 'nearest' }); }
   else actions[d.act]?.(d);
 });

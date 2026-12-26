@@ -52,6 +52,7 @@ class Config
     public bool Compares { get; set; } // já recebeu o perfil "Sem otimização"
     public bool Quiets { get; set; } // e o "Silencioso"
     public string BatteryProfile { get; set; } = ""; // perfil fora da tomada; vazio não troca
+    public Dictionary<string, string> Shut { get; set; } = []; // programas que fecham ao jogar: processo e nome
     public string SavesTo { get; set; } = ""; // pasta da segunda cópia dos saves
     public Dictionary<uint, Speed> Speeds { get; set; } = []; // por número do disco
     public string RestorePlan { get; set; } = ""; // plano a devolver se o launcher fechar no meio do jogo
@@ -669,6 +670,7 @@ class Library
 
             report("start", "run", "Abrindo o jogo");
             if (cuts.Contains(Analysis.Screen)) Display.Lower();
+            Ultra.Hold(false);
             open = new(RootOf(g), exe);
             if (ahead) Reads.Run(g, budget, DateTime.UtcNow, closed.Token);
             try
@@ -698,9 +700,16 @@ class Library
     {
         bool ultra = Settings.Get(p, "ultra") == "on", stats = Settings.Get(p, "ov") != "off";
         var plan = Settings.Get(p, "plan");
-        if (!ultra && !stats && plan == "") { report("system", "skip", "Sem mudanças neste perfil"); return; }
+        var shut = p.Id == "puro" ? [] : C.Shut;
+        if (!ultra && !stats && plan == "" && shut.Count == 0) { report("system", "skip", "Sem mudanças neste perfil"); return; }
         report("system", "run", "Preparando o Windows");
         List<string> done = [], missing = [];
+        if (shut.Count > 0)
+        {
+            var (gone, stayed) = await Ultra.Shut(shut.Keys);
+            if (gone > 0) done.Add(gone == 1 ? "1 programa fechado" : $"{gone} programas fechados");
+            missing.AddRange(stayed.Select(name => name + " não fechou"));
+        }
         var admin = (ultra || stats) && await Admin.Connect();
         if ((ultra || stats) && !admin) missing.Add("sem a permissão de administrador, FPS e ventoinhas ficam de fora");
         try
@@ -768,6 +777,7 @@ class Library
         Admin.Send("ultra off");
         Ultra.RestoreOthers();
         RestorePlan();
+        Ultra.Reopen();
         if (match is not { } played) return;
         match = null;
         if (played.Log.Playing > 0 && C.Games.Find(g => g.Id == played.Game) is { } mine)
