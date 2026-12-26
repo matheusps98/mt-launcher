@@ -14,13 +14,13 @@ const call = (m, a = {}) => new Promise((ok, no) => {
 chrome.webview.addEventListener('message', ({ data }) => {
   if (data.ev === 'step') return onStep(data);
   if (data.ev === 'drives') return S && !S.job.kind && refresh().then(() => scan());
-  if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); select(r.id); toast(`Finalizando ${r.name}`, true); } return; }
+  if (data.ev === 'ending') { const r = running(); if (r) { modal()?.close(); S.job.ending = true; select(r.id); draw(); toast(`Finalizando ${r.name}`, true); } return; }
   if (data.ev === 'pad') { if (S) { S.pad.on = data.on; S.pad.charge = data.charge; draw(); } return; }
   if (data.ev === 'charge') { if (S) { S.pad.charge = data.charge; draw(); if (low() && !S.job.live) toast(`A bateria do controle está ${data.charge ? 'baixa' : 'acabando'}. Troque as pilhas ou ligue o cabo.`); } return; }
   if (data.ev === 'update') { getting = data.pct; return drawNews(); }
   if (data.ev === 'vet') { vetted = data; return drawVet(); }
   if (data.ev === 'big') { if (S) { S.big = data.on; draw(); } return; }
-  if (data.ev === 'error') return toast(data.text);
+  if (data.ev === 'error') { if (S) { S.job.ending = false; draw(); } return toast(data.text); }
   if (data.ev === 'moved') return toast(data.text, true);
   const w = waiting.get(data.id);
   waiting.delete(data.id);
@@ -162,6 +162,7 @@ function hints() {
   if (sheet) return [[[0], 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
   if (!g) return [[[0], 'Escolher pasta']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
+  if (S.job.ending && r === g) return [[[4, 5], 'Passar jogos']];
   const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.act === 'scan' ? 'Atualizar lista' : on.sheet ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
   return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], [[8], S.big ? 'Sair do Big Picture' : 'Big Picture'], ...(r ? [[[16], `Segure para finalizar ${r.name}`]] : [])];
 }
@@ -207,7 +208,8 @@ function front(g) {
   const busy = S.job.kind === 'copy', warns = Object.values(live[g.id] ?? {}).filter(s => s.state === 'warn').map(s => s.text);
   if (g.stuck) warns.unshift(`O disco ${g.root.slice(0, 2)} ainda não respondeu. Se ele estava em repouso, espere alguns segundos. Se continuar assim, desconecte o cabo, espere 10 segundos e ligue de novo.`);
   else if (!g.found) warns.unshift(`Não achei ${g.root}. Conecte o HD e o jogo é liberado sozinho. Se ele mudou de lugar, aponte a nova pasta em Este jogo.`);
-  if (running() === g) return `<p class="now">Jogo aberto</p><div class="launch">${btn('back', key(0) + ic('play') + 'Voltar ao jogo', 'play')}${btn('end', key(1) + 'Finalizar jogo', 'btn end')}</div>`;
+  if (running() === g) return S.job.ending ? `<p class="now">Fechando o jogo. Pode levar até 30 segundos.</p><div class="launch">${btn('', 'Finalizando', 'play', 'disabled')}</div>`
+    : `<p class="now">Jogo aberto</p><div class="launch">${btn('back', key(0) + ic('play') + 'Voltar ao jogo', 'play')}${btn('end', key(1) + 'Finalizar jogo', 'btn end')}</div>`;
   return `${warns.map(w => `<p class="say">${esc(w)}</p>`).join('')}
   ${crowd?.apps.length && g.found && !busy ? `<div class="crowd"><p>Só ${gb(crowd.free)} de memória livre. Fechar o que não for usar ajuda o jogo.</p><div class="row">${crowd.apps.map(a => btn('closeApp', `Fechar ${esc(a.name)}<small>${gb(a.bytes)}</small>`, 'btn', `data-app="${esc(a.id)}"`)).join('')}</div></div>` : ''}
   <div class="launch">${busy ? btn('', 'Copiando', 'play', 'disabled') : btn('play', key(0) + ic('play') + 'Jogar', 'play', g.found ? '' : 'disabled')}<p id="vet">${vetText()}</p>
@@ -452,8 +454,8 @@ const actions = {
     }
     session = work('play');
   },
-  back: () => call('back'),
-  end: async () => { const r = running(); if (r && await ask(`Finalizar ${r.name}? O que não foi salvo no jogo se perde.`, 'Finalizar jogo')) endGame(); },
+  back: () => S.job.ending || call('back'),
+  end: async () => { const r = running(); if (r && !S.job.ending && await ask(`Finalizar ${r.name}? O que não foi salvo no jogo se perde.`, 'Finalizar jogo')) endGame(); },
   toSsd: () => work('toSsd', 'Cópia pronta. O jogo agora abre do SSD.'),
   dropSsd: async () => await ask('Os saves e arquivos novos voltam para o HD e depois a cópia no SSD é apagada.', 'Apagar do SSD') && work('dropSsd', 'Cópia apagada do SSD.'),
   cancel: () => call('cancel'),
@@ -510,9 +512,9 @@ const actions = {
 };
 let session, swapping; // a partida em andamento termina antes de outra começar, e nesse caso o relatório não aparece no meio
 async function endGame() {
-  const b = $('[data-act=end]');
-  if (b) { b.disabled = true; b.textContent = 'Finalizando'; }
-  try { await call('end'); } catch (e) { toast(e.message); draw(); return false; }
+  S.job.ending = true;
+  draw();
+  try { await call('end'); } catch (e) { S.job.ending = false; toast(e.message); draw(); return false; }
   await session;
   return true;
 }
@@ -587,18 +589,23 @@ document.addEventListener('change', e => {
 });
 let wheelAt = 0;
 $('#games').addEventListener('wheel', e => {
-  if (e.timeStamp < wheelAt) return;
+  if (!e.deltaY || e.timeStamp < wheelAt) return; // só para cima e para baixo: roda inclinada com defeito rola para o lado sem parar
   wheelAt = e.timeStamp + 140;
-  pass(Math.sign(e.deltaY || e.deltaX));
+  pass(Math.sign(e.deltaY));
 }, { passive: true });
 addEventListener('resize', () => S && draw());
 
-// relógio, e o cursor some no Big Picture enquanto só o controle é usado
+// relógio, e o cursor some enquanto só o controle é usado
 const tick = () => $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 tick();
 setInterval(tick, 5000);
 let mouseTimer;
-addEventListener('pointermove', () => { document.body.classList.add('mouse'); clearTimeout(mouseTimer); mouseTimer = setTimeout(() => document.body.classList.remove('mouse'), 2500); });
+addEventListener('pointermove', e => {
+  if (!e.movementX && !e.movementY) return; // trazer a janela para a frente gera um movimento de zero pontos
+  document.body.classList.add('mouse');
+  clearTimeout(mouseTimer);
+  mouseTimer = setTimeout(() => S?.big && document.body.classList.remove('mouse'), 2500);
+});
 
 // ---- teclado e controle: o foco anda para o botão mais próximo na direção apertada ----
 const modal = () => $('#ask[open]') ?? $('#sheet[open]');
@@ -666,6 +673,7 @@ function poll(now) {
     if (!down(b)) { held[b] = 0; continue; }
     if (held[b] && (b < 12 || now < held[b])) continue; // só as direções repetem ao segurar
     held[b] = now + (held[b] ? 110 : 380);
+    document.body.classList.remove('mouse');
     press[b]();
   }
 }

@@ -43,8 +43,8 @@ p { max-width: 62ch; overflow-wrap: anywhere; } /* o caminho de uma pasta pode n
 .blade .pic { position: absolute; top: 0; left: -9vh; width: calc(100% + 18vh); height: 100%; object-fit: cover; transform: skewX(var(--unlean)); filter: brightness(.66) saturate(.9); }
 /* buscando a capa: um brilho passa na mesma inclinação */
 .blade.wait { background: linear-gradient(90deg, var(--deep) 30%, #1b2f55 50%, var(--deep) 70%) 0 0 / 300% 100%; }
-.blade:hover { width: calc(var(--slice) * 1.25); }
-.blade:hover .pic { filter: none; }
+:where(body:not(.pad), .mouse) .blade:hover { width: calc(var(--slice) * 1.25); }
+:where(body:not(.pad), .mouse) .blade:hover .pic { filter: none; }
 .blade .foot { position: absolute; z-index: 1; left: 0; right: 0; bottom: 26px; display: grid; justify-items: center; gap: 10px; padding: 0 10px; transform: translateX(1.5vh) skewX(var(--unlean)); font: 600 16px/1.25 var(--display); overflow-wrap: anywhere; }
 .blade .foot img { max-width: 100%; max-height: 72px; filter: drop-shadow(0 1px 6px #000c); }
 .blade .foot .app { width: 52px; }
@@ -145,7 +145,7 @@ h2 { font: 600 26px/1.2 var(--display); }
 .big #hints { justify-content: center; font-size: 17px; padding-block: 15px 17px; background: linear-gradient(180deg, #060a1300, var(--abyss) 40%); border: 0; }
 .big #hints .key { height: 30px; } .big #hints .key:is([data-b="4"], [data-b="5"]) { height: 22px; }
 .big .blade[aria-current=true]:focus-visible::after { border-width: 3px; border-color: var(--cold); }
-.big.pad:not(.mouse), .big.pad:not(.mouse) * { cursor: none; }
+.pad:not(.mouse), .pad:not(.mouse) * { cursor: none; }
 
 /* ---- preparo: a arte esfria e volta a ganhar cor conforme o jogo fica pronto ---- */
 body.playing #cold { visibility: visible; }
