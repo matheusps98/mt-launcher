@@ -1,8 +1,12 @@
 package io.github.matheusps98.mtlauncher;
 
+import android.Manifest;
 import android.app.Activity;
-import android.content.Context;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
@@ -15,12 +19,10 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
-import android.hardware.input.InputManager;
-import android.net.wifi.WifiManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -43,20 +45,24 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /** Uma tela só: o controle ligado ao celular, o PC que o recebe e o código que apresenta os dois. */
-public final class Main extends Activity implements Link.Events, InputManager.InputDeviceListener {
+public final class Main extends Activity implements Core.Face {
     private static final int ABYSS = 0xFF060A13, PANEL = 0xFF121E35, LIFT = 0xFF1B2B49, LINE = 0xFF2C4069, ICE = 0xFFEAF1FF, FOG = 0xFF9DB0D0, COLD = 0xFF4DB8FF, HOT = 0xFFFF8A2A, OK = 0xFF5FD6A0, WARN = 0xFFFFC44D;
 
-    private final Pad pad = new Pad();
+    private static final int FADE = 30000;
+
+    private Core core;
     private Link link;
-    private InputManager inputs;
-    private WifiManager.MulticastLock hear;
-    private WifiManager.WifiLock awake;
+    private SharedPreferences store;
+    private PowerManager power;
+    private PowerManager.WakeLock cover; // virado para baixo, a tela apaga de verdade e os botões continuam chegando
+    private final Runnable fade = () -> glow(.01f);
+    private AlertDialog talk;
     private PadView drawing;
     private TextView padName, padHelp, pcName, pcHelp, note;
     private Button bluetooth, connect, change;
     private EditText code;
-    private LinearLayout typing;
-    private boolean asking, shaking;
+    private LinearLayout typing, steady;
+    private boolean asking, front;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -64,117 +70,140 @@ public final class Main extends Activity implements Link.Events, InputManager.In
         getWindow().setBackgroundDrawable(new ColorDrawable(ABYSS));
         getWindow().setStatusBarColor(ABYSS);
         getWindow().setNavigationBarColor(ABYSS);
-        String name = Settings.Global.getString(getContentResolver(), "device_name");
-        if (name == null || name.trim().isEmpty()) name = Build.MODEL;
-        link = new Link(getSharedPreferences("mt", MODE_PRIVATE), name.length() > 40 ? name.substring(0, 40) : name, this);
-        inputs = getSystemService(InputManager.class);
-        WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
-        hear = wifi.createMulticastLock("MT Launcher");
-        awake = wifi.createWifiLock(Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MT Launcher");
+        store = getSharedPreferences("mt", MODE_PRIVATE);
+        power = getSystemService(PowerManager.class);
+        if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+            cover = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "MT Launcher:virado");
+            cover.setReferenceCounted(false);
+        }
+        core = Core.of(this);
+        link = core.link;
+        core.face = this;
         build();
         if (Build.VERSION.SDK_INT >= 30) getWindow().getDecorView().requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK); // sem esperar o próximo quadro da tela
     }
 
     @Override protected void onStart() {
         super.onStart();
-        inputs.registerInputDeviceListener(this, null);
-        find();
-        hear.acquire();
-        awake.acquire();
-        link.start();
+        core.open(true);
+        show();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        front = true;
+        show();
+        if (talk == null) ask();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        front = false;
+        lamp();
     }
 
     @Override protected void onStop() {
         super.onStop();
-        inputs.unregisterInputDeviceListener(this);
-        pad.clear();
-        link.set(pad.report());
-        link.stop();
-        shake(0, 0);
-        hear.release();
-        awake.release();
+        core.open(false);
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (talk != null) talk.dismiss();
+        if (core.face == this) core.face = null;
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused) { pad.clear(); push(); } // o "soltei" iria para a outra janela
+        core.focused = focused;
+        if (!focused && Reach.it == null) core.release(); // o "soltei" iria para a outra janela
     }
 
-    // ---- controle
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { return core.key(e) || super.dispatchKeyEvent(e); }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return core.motion(e) || super.dispatchGenericMotionEvent(e); }
+    @Override public void moved() { drawing.invalidate(); }
 
-    private void find() {
-        pad.device = -1;
-        pad.clear();
-        for (int id : InputDevice.getDeviceIds()) if (Pad.is(InputDevice.getDevice(id))) { pad.device = id; break; }
-        push();
-        show();
+    // ---- continuar ligado
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { lamp(); return super.dispatchTouchEvent(e); }
+
+    /** Jogando, a tela quase apaga sozinha, e apaga de vez com o celular virado para baixo. Um toque a acende. */
+    private void lamp() {
+        boolean play = front && link.on;
+        drawing.removeCallbacks(fade);
+        glow(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+        if (play) drawing.postDelayed(fade, FADE);
+        if (cover != null) if (play) cover.acquire(); else cover.release();
+        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(link.on); // bloqueado, o próximo botão acende a tela já aqui
     }
 
-    private InputDevice now() { return pad.device < 0 ? null : InputDevice.getDevice(pad.device); } // -1, no Android, é um teclado interno
+    private void glow(float light) {
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        if (p.screenBrightness == light) return;
+        p.screenBrightness = light;
+        getWindow().setAttributes(p);
+    }
 
-    @Override public void onInputDeviceAdded(int id) { if (pad.device < 0) find(); }
-    @Override public void onInputDeviceChanged(int id) { if (pad.device < 0 || id == pad.device) find(); }
-    @Override public void onInputDeviceRemoved(int id) { if (id == pad.device) find(); }
+    private boolean quiet() { return Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED; }
+    private boolean limited() { return !power.isIgnoringBatteryOptimizations(getPackageName()); }
+    private static boolean samsung() { return Build.MANUFACTURER.equalsIgnoreCase("samsung"); }
+    private boolean maker() { return !store.getBoolean("fabricante", false) && (samsung() || Build.MANUFACTURER.equalsIgnoreCase("xiaomi")); }
 
-    /** O evento é de um controle? Se for de outro, passa a valer o que está sendo usado. */
-    private boolean ours(InputDevice d) {
-        if (!Pad.is(d)) {
-            InputDevice now = now(); // alguns controles mandam parte dos botões por um segundo dispositivo
-            return d != null && now != null && d.getVendorId() != 0 && d.getVendorId() == now.getVendorId() && d.getProductId() == now.getProductId();
-        }
-        if (d.getId() != pad.device) {
-            pad.clear();
-            pad.device = d.getId();
-            show();
-        }
+    /** Uma vez cada, na ordem: a notificação, a bateria, a lista do fabricante e o serviço que lê o controle fora daqui. O que faltar continua na tela. */
+    private void ask() {
+        if (quiet() && first("notificação")) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+        else if (limited() && first("bateria")) battery();
+        else if (maker() && first("lista")) explain(samsung() ? "Falta um passo no Samsung" : "Falta um passo no Xiaomi", makerHelp(), this::makerList);
+        else if (Reach.it == null && first("fora")) explain("Usar fora do aplicativo", REACH, this::reach);
+    }
+
+    private boolean first(String what) {
+        if (store.getBoolean("pediu:" + what, false)) return false;
+        store.edit().putBoolean("pediu:" + what, true).apply();
         return true;
     }
 
-    @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (!ours(e.getDevice()) || !pad.key(e)) return super.dispatchKeyEvent(e);
-        push();
-        return true;
+    private void explain(String title, String text, Runnable go) {
+        talk = new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("Abrir", (d, w) -> go.run()).setNegativeButton("Agora não", null).create();
+        talk.setOnDismissListener(d -> { talk = null; if (front) drawing.postDelayed(() -> { if (front && talk == null) ask(); }, 400); });
+        talk.show();
     }
 
-    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK) || e.getAction() != MotionEvent.ACTION_MOVE || !ours(e.getDevice())) return super.dispatchGenericMotionEvent(e);
-        pad.motion(e);
-        push();
-        return true;
+    private static final String REACH = "O Android só entrega os botões do controle à tela aberta. Para jogar com outro aplicativo na frente ou na tela de bloqueio, ligue o MT Launcher em Acessibilidade. Ele lê só o controle.\n\n"
+        + "Se o Android disser que a configuração é restrita, abra as informações do aplicativo MT Launcher, toque nos três pontos e em Permitir configurações restritas.";
+
+    private String makerHelp() {
+        return samsung() ? "Toque em +, marque MT Launcher e em Adicionar. Assim o Samsung não suspende o aplicativo." : "Ligue o início automático do MT Launcher. Assim o Xiaomi não fecha o aplicativo.";
     }
 
-    private void push() {
-        link.set(pad.report());
-        drawing.invalidate();
+    private void battery() {
+        go(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
     }
 
-    // ---- o que vem do PC, em outra linha de execução
+    private void makerList() {
+        store.edit().putBoolean("fabricante", true).apply();
+        go(samsung() ? new Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY").setPackage("com.samsung.android.lool").putExtra("activity_type", 2)
+            : new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"), new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+    }
 
-    @Override public void changed() { runOnUiThread(this::show); }
+    private void reach() { go(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
 
-    /** O PC repete a cada meio segundo enquanto o jogo quiser vibração; se ele sumir, ela acaba sozinha. */
-    @Override public void shake(int big, int small) {
-        runOnUiThread(() -> {
-            int force = Math.max(big, small);
-            InputDevice d = now();
-            if (d == null || force == 0 && !shaking) return;
-            Vibrator motor = d.getVibrator();
-            shaking = force > 0;
-            if (shaking) motor.vibrate(VibrationEffect.createOneShot(1000, force)); else motor.cancel();
-        });
+    /** A primeira destas telas que existir neste aparelho. */
+    private void go(Intent... screens) {
+        for (Intent i : screens) try { startActivity(i); return; } catch (ActivityNotFoundException | SecurityException e) { }
     }
 
     // ---- tela
 
-    private void show() {
-        InputDevice d = now();
+    @Override public void show() {
+        InputDevice d = core.now();
         say(padName, d == null ? "Nenhum controle" : d.getName(), d == null ? ICE : OK);
         say(padHelp, d == null ? "Ligue o controle neste celular, por Bluetooth ou cabo." : "Aperte os botões: o desenho acompanha.", FOG);
         bluetooth.setVisibility(d == null ? View.VISIBLE : View.GONE);
 
         boolean known = !link.pc.isEmpty(), type = !link.on && (asking || !known || link.pairing);
         say(pcName, link.pairing ? "Conectando" : link.on ? link.pc : type ? "Conectar a um PC" : "Procurando " + link.pc, link.on ? OK : ICE);
-        say(pcHelp, link.on ? link.noDriver ? "Conectado, mas falta o driver do controle virtual no PC. Instale o MT Launcher de novo nele." : "Conectado. Deixe esta tela aberta enquanto joga."
+        say(pcHelp, link.on ? link.noDriver ? "Conectado, mas falta o driver do controle virtual no PC. Instale o MT Launcher de novo nele." : Reach.it == null ? "Conectado. Deixe esta tela aberta enquanto joga." : "Conectado. Pode usar outros aplicativos: o controle continua."
             : type ? "No PC, abra o MT Launcher, entre em Ajustes > Controle e escolha Mostrar o código. O celular e o PC precisam estar na mesma rede."
             : "Abra o MT Launcher no PC. O celular e o PC precisam estar na mesma rede.", link.on && link.noDriver ? WARN : FOG);
         say(note, link.note, WARN);
@@ -185,7 +214,25 @@ public final class Main extends Activity implements Link.Events, InputManager.In
         code.setEnabled(!link.pairing);
         change.setText(type ? "Cancelar" : "Usar outro código");
         change.setVisibility(link.pairing || type && !known ? View.GONE : View.VISIBLE);
+        if (known) Hub.start(this);
+        steady.removeAllViews();
+        if (quiet()) missing("A notificação fixa está desligada. É por ela que você vê se o controle está ligado ao PC.", "Permitir a notificação", () -> go(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        if (limited()) missing("Para poupar bateria, o Android pode fechar o aplicativo no meio do jogo.", "Tirar o limite de bateria", this::battery);
+        if (maker()) missing(makerHelp(), samsung() ? "Abrir a lista do Samsung" : "Abrir o início automático", this::makerList);
+        if (Reach.it == null) missing(REACH, "Usar fora do aplicativo", this::reach);
+        else if (Build.VERSION.SDK_INT < 34) missing("Neste Android, fora do aplicativo só os botões funcionam. Os analógicos exigem o Android 14.", null, null);
+        lamp();
         drawing.invalidate();
+    }
+
+    private void missing(String why, String act, Runnable go) {
+        TextView t = text(16, FOG, false);
+        t.setText(why);
+        steady.addView(t, gap(steady.getChildCount() == 0 ? 20 : 24));
+        if (act == null) return;
+        Button b = button(act, LIFT, ICE);
+        b.setOnClickListener(v -> go.run());
+        steady.addView(b, gap(10));
     }
 
     private static void say(TextView t, String s, int color) {
@@ -233,7 +280,7 @@ public final class Main extends Activity implements Link.Events, InputManager.In
         padName = text(24, ICE, true);
         padHelp = text(16, FOG, false);
         bluetooth = button("Abrir o Bluetooth", LIFT, ICE);
-        bluetooth.setOnClickListener(v -> { try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); } catch (android.content.ActivityNotFoundException e) { bluetooth.setVisibility(View.GONE); } });
+        bluetooth.setOnClickListener(v -> { try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); } catch (ActivityNotFoundException e) { bluetooth.setVisibility(View.GONE); } });
         panel.addView(padName, gap(20));
         panel.addView(padHelp, gap(2));
         panel.addView(bluetooth, gap(12));
@@ -280,12 +327,14 @@ public final class Main extends Activity implements Link.Events, InputManager.In
         change = button("Usar outro código", 0, COLD);
         change.setOnClickListener(v -> { asking = !asking; link.leave(asking); show(); });
         panel.addView(change, gap(8));
+        steady = column();
+        panel.addView(steady, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFocusable(false);
         panel.setPadding(dp(24), dp(wide ? 20 : 8), dp(24), dp(24));
         scroll.addView(panel, new ViewGroup.LayoutParams(-1, -2));
-        drawing = new PadView(this, pad);
+        drawing = new PadView(this, core.pad);
         LinearLayout.LayoutParams art = wide ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, getResources().getConfiguration().screenHeightDp > 560 ? -2 : dp(150));
         art.setMargins(dp(24), dp(16), dp(wide ? 0 : 24), dp(wide ? 16 : 8));
         root.addView(drawing, art);

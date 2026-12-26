@@ -17,8 +17,8 @@ New-Item -ItemType Directory -Force "$work\classes", "$root\dist" | Out-Null
 function Must { if ($LASTEXITCODE) { throw "parou com $LASTEXITCODE" } }
 
 & "$tools\aapt2.exe" compile --dir "$PSScriptRoot\res" -o "$work\res.zip"; Must
-& "$tools\aapt2.exe" link -o "$work\base.apk" -I $jar --manifest "$PSScriptRoot\AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 36 --version-code $code --version-name $version "$work\res.zip"; Must
-$sources = (Get-ChildItem "$PSScriptRoot\src" -Recurse -Filter *.java).FullName
+& "$tools\aapt2.exe" link -o "$work\base.apk" -I $jar --manifest "$PSScriptRoot\AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 36 --version-code $code --version-name $version --java "$work\r" "$work\res.zip"; Must
+$sources = (Get-ChildItem "$PSScriptRoot\src", "$work\r" -Recurse -Filter *.java).FullName
 & "$java\javac.exe" -nowarn -Xlint:-options -encoding UTF-8 --release 11 -classpath $jar -d "$work\classes" $sources; Must
 & "$java\jar.exe" cf "$work\classes.jar" -C "$work\classes" .; Must
 & "$java\java.exe" -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib $jar --output $work "$work\classes.jar"; Must
