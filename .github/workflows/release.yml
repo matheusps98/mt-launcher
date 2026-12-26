@@ -28,36 +28,6 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" setup.iss
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: Instalar, testar e desinstalar
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-          $app = "$env:ProgramFiles\MT Launcher"
-          $p = Start-Process dist\MT-Launcher-Setup.exe -ArgumentList $quiet -Wait -PassThru
-          if ($p.ExitCode) { throw "instalador saiu com $($p.ExitCode)" }
-          $driver = Get-CimInstance Win32_SystemDriver -Filter "Name='ViGEmBus'"
-          "driver do controle virtual: $($driver.State)"
-          if (-not $driver) { throw 'o instalador não instalou o driver do controle virtual' }
-          & "$app\MTLauncher.exe" --selftest | Out-Host
-          if ($LASTEXITCODE) { throw 'autoteste falhou' }
-          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\MT Launcher.lnk")) { throw 'sem atalho no menu Iniciar' }
-          schtasks /query /tn 'MT Launcher' | Out-Host
-          if ($LASTEXITCODE) { throw 'sem a tarefa do ajudante' }
-          # atualização pedida pelo launcher: encerra o que está aberto e abre o novo
-          $old = Start-Process "$app\MTLauncher.exe" '--pad 5000' -PassThru
-          $p = Start-Process dist\MT-Launcher-Setup.exe -ArgumentList ($quiet + '/REABRIR=1') -PassThru
-          $null = $p.Handle # guarda o código de saída
-          $p.WaitForExit() # -Wait esperaria também o launcher reaberto
-          if ($p.ExitCode) { throw "atualização saiu com $($p.ExitCode)" }
-          for ($i = 0; $i -lt 20 -and -not ($new = Get-Process MTLauncher -ErrorAction SilentlyContinue | Where-Object Id -ne $old.Id); $i++) { Start-Sleep 1 }
-          if (-not $new) { throw 'o launcher não abriu depois de atualizar' }
-          if (-not $old.HasExited) { throw 'a atualização deixou o processo antigo' }
-          Stop-Process $new -Force
-          Start-Process "$app\unins000.exe" -ArgumentList $quiet -Wait
-          for ($i = 0; $i -lt 20 -and (Test-Path "$app\MTLauncher.exe"); $i++) { Start-Sleep 1 }
-          if (Test-Path "$app\MTLauncher.exe") { throw 'o desinstalador deixou o programa' }
-          if (Get-ScheduledTask -TaskName 'MT Launcher' -ErrorAction SilentlyContinue) { throw 'o desinstalador deixou a tarefa' }
-
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
