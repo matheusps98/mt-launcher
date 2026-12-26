@@ -135,7 +135,7 @@ O God of War triplica, mas continua lento demais para jogar nesse vídeo. O laun
 
 ## Com o controle
 
-O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os botões nas cores do controle e mudam conforme o que dá para fazer ali.
+O launcher inteiro funciona com o controle do Xbox. As dicas na tela mostram os botões nas cores do controle e mudam conforme o que dá para fazer ali. Para escrever um nome, aperte A no campo e use o teclado da tela. Para apontar uma pasta ou um executável, o launcher mostra a lista dele no lugar da janela do Windows. O analógico direito rola os ajustes.
 
 | Botão | No launcher |
 |---|---|

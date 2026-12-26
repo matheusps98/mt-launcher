@@ -176,6 +176,17 @@ dialog::backdrop { background: #03060cc9; backdrop-filter: blur(5px); }
 .body { padding: 26px 34px 34px; background: linear-gradient(180deg, var(--panel), var(--deep) 60%); overflow-y: auto; }
 #ask { width: min(500px, 92vw); padding: 30px 32px; background: linear-gradient(180deg, var(--panel), var(--deep)); }
 #ask .row { margin-top: 24px; }
+#pick { width: min(880px, 94vw); max-height: 88vh; padding: 28px 32px 30px; background: linear-gradient(180deg, var(--panel), var(--deep)); }
+#pick[open] { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 16px; }
+#pick output { min-height: 46px; padding: 9px 14px; border: 1px solid var(--cold); border-radius: 3px; background: var(--abyss); font-size: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#pick output::after { content: ""; display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.2em; background: var(--cold); }
+.keys { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 7px; }
+.keys .btn { justify-content: center; padding: 10px 0; font-size: 18px; text-align: center; }
+#pick .btn[aria-pressed=true] { color: #04121f; } #pick .btn[aria-pressed=true]::before { background: var(--cold); box-shadow: none; }
+.list { display: grid; align-content: start; gap: 2px; min-height: 120px; padding: 4px; overflow-y: auto; }
+.list button { display: flex; justify-content: space-between; gap: 16px; padding: 11px 14px; border-radius: 3px; background: #1b2b4959; text-align: left; overflow-wrap: anywhere; }
+.list button:not([data-file])::after { content: "\203a"; color: var(--fog); }
+.list button:hover, .list button:focus-visible { background: var(--lift); }
 .head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 8px; }
 .set { padding-top: 22px; }
 :is(.set, .part) .name { font: 600 18px/1.4 var(--display); }

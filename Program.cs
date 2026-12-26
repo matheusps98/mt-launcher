@@ -233,6 +233,7 @@ class Main : Form
     {
         string Str(string k) => a.GetProperty(k).GetString()!;
         Game G() => lib.Find(Str("game"));
+        string? Folder(string title) => a.TryGetProperty("path", out var chosen) ? chosen.GetString() : PickFolder(title); // pelo controle, a própria tela já perguntou
         void Idle() { if (job != null) throw new InvalidOperationException("Espere a tarefa atual terminar."); }
 
         // Com um jogo aberto não adianta: ao fechar, ele grava os ajustes dele por cima. Nesse caso volta na próxima vez que abrir.
@@ -242,23 +243,25 @@ class Main : Form
         {
             case "state": break;
             case "add":
-                if (PickFolder("Escolha a pasta onde ficam seus jogos") is { } folder && await lib.Add(folder) == 0)
+                if (Folder("Escolha a pasta onde ficam seus jogos") is { } folder && await lib.Add(folder) == 0)
                     throw new InvalidOperationException("Não achei jogos novos nessa pasta.");
                 break;
             case "scan":
                 if (job != null) return null;
                 var news = await lib.Refresh();
                 return new { news.Added, news.Arriving, news.Away, lib.C.Shelves, State = news.Added.Count > 0 ? await State() : null };
+            case "folders": { var (path, up, places) = await Drives.Look(Str("path"), a.GetProperty("exe").GetBoolean()); return new { path, up, places }; }
             case "stores": return (await Task.Run(lib.InStores)).Select(f => new { f.From, f.Name });
             case "addStores":
                 if (await lib.AddStores() == 0) throw new InvalidOperationException("Não achei o executável desses jogos. Adicione pela pasta.");
                 break;
             case "relocate":
                 Idle();
-                if (PickFolder("Escolha a pasta deste jogo") is { } to) await lib.Relocate(G(), to);
+                if (Folder("Escolha a pasta deste jogo") is { } to) await lib.Relocate(G(), to);
                 break;
             case "exe":
                 Idle();
+                if (a.TryGetProperty("path", out var file)) { lib.SetExe(G(), file.GetString()!); break; }
                 using (var d = new OpenFileDialog { Filter = "Executável|*.exe", InitialDirectory = Path.GetDirectoryName(lib.ExePath(G())) })
                     if (d.ShowDialog(this) == DialogResult.OK) lib.SetExe(G(), d.FileName);
                 break;
@@ -316,7 +319,7 @@ class Main : Form
                 break;
             case "savesTo":
                 Idle();
-                if (PickFolder("Escolha a pasta da segunda cópia dos saves") is not { } second) break;
+                if (Folder("Escolha a pasta da segunda cópia dos saves") is not { } second) break;
                 lib.C.SavesTo = second;
                 lib.Save();
                 foreach (var g in lib.C.Games.ToList()) await Second(g);

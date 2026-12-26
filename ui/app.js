@@ -159,7 +159,8 @@ const key = i => `<svg class="key" data-b="${i}" viewBox="${i === 4 || i === 5 ?
 function hints() {
   const g = game(), f = document.activeElement, r = running();
   if ($('#ask').open) return [[[0], $(`#ask [value=${f?.value === 'no' ? 'no' : 'yes'}]`).textContent], [[1], 'Voltar']];
-  if (sheet) return [[[0], 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
+  if ($('#pick').open) return [[[0], 'Escolher'], [[1], 'Voltar']];
+  if (sheet) return [[[0], f?.matches('input') ? 'Escrever' : 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
   if (!g) return [[[0], 'Escolher pasta']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
   if (S.job.ending && r === g) return [[[4, 5], 'Passar jogos']];
@@ -375,7 +376,7 @@ const SHEETS = {
       + part('<div class="name">Atalhos com o jogo aberto</div>', `<ul class="combos">${combo([16], 'Ir ao launcher ou voltar ao jogo, com um toque')}${combo([16, 3], 'Mostrar ou esconder as estatísticas')}${combo([16, 12, 13], 'Aumentar ou baixar o volume')}${combo([16, 2], 'Tirar ou devolver o som')}</ul>
         <p class="dim">No Windows, o botão Xbox também abre a Game Bar. Se ela atrapalhar, desligue o botão nos ajustes dela.</p>${btn('gamebar', 'Ajustes da Game Bar', 'btn quiet')}`)
       + part('<div class="name">Big Picture</div><p class="dim">Tela cheia ampliada, para usar de longe. Entra e sai pelo botão Exibir do controle ou F11. Segurar o botão Xbox sempre abre assim.</p>',
-        seg('big', [{ v: 'off', label: 'Só quando eu pedir' }, { v: 'on', label: 'Sempre ao abrir' }], S.bigStart ? 'on' : 'off'))
+        seg('big', [{ v: 'off', label: 'Só quando eu pedir' }, { v: 'on', label: 'Sempre ao abrir' }], S.bigStart ? 'on' : 'off'), btn('quit', 'Fechar o launcher', 'btn quiet'))
       + part('<div class="name">Com o launcher fechado</div><p class="dim">Um processo leve inicia com o Windows e abre o launcher quando você segura o botão Xbox.</p>',
         seg('fechado', [{ v: 'on', label: 'Abrir pelo controle' }, { v: 'off', label: 'Não abrir' }], S.pad.always ? 'on' : 'off'))
       + part(`<p>${S.xbox ? `O driver oficial da Microsoft está instalado, versão ${esc(S.xbox)}.` : 'O driver oficial da Microsoft não está instalado. Conecte o controle por cabo e procure nas atualizações opcionais do Windows.'}</p>`,
@@ -438,7 +439,7 @@ const actions = {
     const names = stores.map(s => s.name), more = names.length - 5;
     const mine = stores.length > 0 && await ask(`Achei ${storeText()} neste PC: ${more > 1 ? `${names.slice(0, 5).join(', ')} e mais ${more}` : names.join(', ')}.`, names.length > 1 ? 'Adicionar todos' : 'Adicionar', 'Escolher uma pasta');
     if (mine === undefined) return;
-    await act(mine ? 'addStores' : 'add', {});
+    await (mine ? act('addStores', {}) : withFolder('add', {}, 'Escolha a pasta onde ficam seus jogos'));
     if (mine) { stores = await call('stores'); draw(); }
     arrived(S.games.filter(g => !old.has(g.id)), true);
   },
@@ -471,8 +472,8 @@ const actions = {
   overlay: () => act('overlay', { game: game().id }),
   big: () => call('window', { what: 'big' }),
   min: () => call('window', { what: 'min' }), max: () => call('window', { what: 'max' }), quit: () => call('window', { what: 'quit' }),
-  relocate: () => act('relocate', { game: game().id }),
-  exe: () => { delete art[game().id]?.icon; act('exe', { game: game().id }); },
+  relocate: () => withFolder('relocate', { game: game().id }, 'Escolha a pasta deste jogo', game().found ? game().root : ''),
+  exe: () => { const g = game(); delete art[g.id]?.icon; withFolder('exe', { game: g.id }, 'Escolha o executável do jogo', g.found ? `${g.root}\\${g.exe}`.replace(/\\[^\\]*$/, '') : '', true); },
   speed: async () => { if (measuring) return; measuring = true; draw(); try { await act('speed', { game: game().id }); } finally { measuring = false; draw(); } },
   favorite: () => act('favorite', { game: game().id }),
   direct: () => { delete art[game().id]?.icon; act('direct', { game: game().id }, 'Agora o jogo abre direto.'); },
@@ -489,7 +490,7 @@ const actions = {
     const g = game(), c = g.saves.find(x => x.name === d.copy);
     if (await ask(`Voltar os saves de ${g.name} para os de ${when(c.at)}? Os de agora viram uma cópia antes, para você poder desfazer.`, 'Voltar os saves')) act('restoreSaves', { game: g.id, copy: c.name }, 'Saves de volta.');
   },
-  savesTo: () => act('savesTo', {}),
+  savesTo: () => withFolder('savesTo', {}, 'Escolha a pasta da segunda cópia dos saves', S.savesTo),
   savesToOff: () => act('savesToOff', {}, 'Parei a segunda cópia. O que já está lá continua lá.'),
   saves: () => call('open', { what: 'saves' }),
   nvidia: () => act('open', { what: 'nvidia' }), update: () => act('open', { what: 'update' }), gamebar: () => act('open', { what: 'gamebar' }), xbox: () => act('open', { what: 'xbox' }),
@@ -579,14 +580,15 @@ document.addEventListener('click', e => {
   else if (d.match) { match = +d.match; draw(); $('.plot')?.scrollIntoView({ block: 'nearest' }); }
   else actions[d.act]?.(d);
 });
-document.addEventListener('change', e => {
-  const text = e.target.value?.trim();
-  if (e.target.id === 'args') { e.target.blur(); return act('args', { game: game().id, args: text }, text ? 'Vale na próxima vez que o jogo abrir.' : 'O jogo volta a abrir sem opções.'); }
+function keep(input) {
+  const text = input.value?.trim();
+  if (input.id === 'args') { input.blur(); return act('args', { game: game().id, args: text }, text ? 'Vale na próxima vez que o jogo abrir.' : 'O jogo volta a abrir sem opções.'); }
   if (!text) return;
-  e.target.blur();
-  if (e.target.id === 'name') { const { icon } = art[game().id] ?? {}; art[game().id] = icon ? { icon } : {}; act('rename', { game: game().id, name: text }); }
-  if (e.target.id === 'profileName') { const p = profileOf(game()); p.name = text; act('saveProfile', { profile: p }); }
-});
+  input.blur();
+  if (input.id === 'name') { const { icon } = art[game().id] ?? {}; art[game().id] = icon ? { icon } : {}; return act('rename', { game: game().id, name: text }); }
+  if (input.id === 'profileName') { const p = profileOf(game()); p.name = text; return act('saveProfile', { profile: p }); }
+}
+document.addEventListener('change', e => keep(e.target));
 let wheelAt = 0;
 $('#games').addEventListener('wheel', e => {
   if (!e.deltaY || e.timeStamp < wheelAt) return; // só para cima e para baixo: roda inclinada com defeito rola para o lado sem parar
@@ -608,10 +610,10 @@ addEventListener('pointermove', e => {
 });
 
 // ---- teclado e controle: o foco anda para o botão mais próximo na direção apertada ----
-const modal = () => $('#ask[open]') ?? $('#sheet[open]');
+const modal = () => $('#ask[open]') ?? $('#pick[open]') ?? $('#sheet[open]');
 const target = () => modal() ? modal().querySelector('.body [aria-checked=true]:enabled, .part button:enabled, [value=yes]') ?? modal().querySelector('button') : playing() ? $('.play:enabled') : $('.blade[aria-current=true]') ?? $('.play:enabled');
 function move(dx, dy) {
-  const from = document.activeElement, all = [...(modal() ?? document).querySelectorAll('button:enabled:not([tabindex="-1"])')].filter(shown);
+  const from = document.activeElement, all = [...(modal() ?? document).querySelectorAll(':is(button, input):enabled:not([tabindex="-1"])')].filter(shown);
   if (!all.includes(from)) return target()?.focus();
   if (dy > 0 && from.closest('#track') && $('.play:enabled')) return $('.play').focus({ preventScroll: true });
   if (dx && from.closest('#track')) return (dx > 0 ? from.nextElementSibling : from.previousElementSibling)?.focus({ preventScroll: true });
@@ -631,12 +633,12 @@ function move(dx, dy) {
 const ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 document.addEventListener('keydown', e => {
   if (S && (e.key === 'F11' || e.key === 'Escape' && S.big && !modal())) { e.preventDefault(); return actions.big(); }
-  if (!ARROWS[e.key] || !S || e.target.matches('input')) return;
+  if (!ARROWS[e.key] || !S || e.target.matches('input') && ARROWS[e.key][0]) return; // no campo de texto, os lados movem o cursor
   e.preventDefault();
   move(...ARROWS[e.key]);
 });
 const press = {
-  0: () => document.activeElement?.click(),
+  0: () => { const f = document.activeElement; f?.matches('input') ? type(f) : f?.click(); },
   1: () => modal() ? modal().close() : running() && running() === game() && actions.end(),
   2: () => modal() || playing() || !game() || openSheet(lastSheet),
   3: () => { if (modal() || S.job.kind === 'copy' || playing() || !game()) return; const i = S.profiles.indexOf(profileOf(game())); choose('perfil', S.profiles[(i + 1) % S.profiles.length].id); },
@@ -649,10 +651,13 @@ const press = {
 function turn(step) {
   if (!modal()) return pass(step);
   const all = tabs().map(([id]) => id), next = all[all.indexOf(sheet) + step];
-  if (next && !$('#ask').open) openSheet(next);
+  if (next && modal() === $('#sheet')) openSheet(next);
 }
 const held = {};
+let polled = 0;
 function poll(now) {
+  const passed = Math.min(now - polled, 100);
+  polled = now;
   requestAnimationFrame(poll);
   const p = pad();
   if (padOn() === $('#hints').hidden) draw();
@@ -669,12 +674,14 @@ function poll(now) {
   const [x, y] = p.axes, stick = { 12: y < -.6, 13: y > .6, 14: x < -.6, 15: x > .6 }, down = b => p.buttons[b]?.pressed || stick[b];
   // com o botão Xbox apertado, os outros são atalhos do sistema; e o que já vinha apertado do jogo não vale aqui
   if (p.buttons[16]?.pressed || !document.hasFocus()) { for (const b in press) held[b] = down(b) ? Infinity : 0; return; }
+  // o analógico direito rola a ficha: há trechos só de leitura, sem botão onde parar
+  if (Math.abs(p.axes[3]) > .25) modal()?.querySelector('.body, .list')?.scrollBy(0, p.axes[3] * passed);
   for (const b in press) {
     if (!down(b)) { held[b] = 0; continue; }
-    if (held[b] && (b < 12 || now < held[b])) continue; // só as direções repetem ao segurar
+    if (held[b] && (b < 12 && !(b === '2' && $('#pick').open) || now < held[b])) continue; // só as direções repetem ao segurar, e o X que apaga letras
     held[b] = now + (held[b] ? 110 : 380);
     document.body.classList.remove('mouse');
-    press[b]();
+    (modal()?.pad?.[b] ?? press[b])();
   }
 }
 

@@ -35,6 +35,30 @@ static class Drives
         }
     }
 
+    public record Place(string Name, string Path, bool File);
+
+    /// Um nível de pastas, para escolher pelo controle. Caminho vazio: os discos e a pasta da pessoa. Up vazio leva aos discos.
+    public static async Task<(string Path, string Up, List<Place> Places)> Look(string path, bool exes)
+    {
+        if (path == "")
+        {
+            async Task<Place?> Disk(DriveInfo d)
+            {
+                if (!await Answers(d.Name, Opening, () => _ = d.IsReady)) return null;
+                try { return new($"{await Task.Run(() => d.VolumeLabel)} ({d.Name[..2]})".Trim(), d.Name, false); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } // leitor sem cartão
+            }
+            var disks = await Task.WhenAll(DriveInfo.GetDrives().Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network).Select(Disk));
+            return ("", "", [.. disks.OfType<Place>(), new("Sua pasta no Windows", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), false)]);
+        }
+        if (!await Answers(Path.GetPathRoot(path)!, Patience, () => Directory.Exists(path))) throw new InvalidOperationException("O disco ainda não respondeu. Espere alguns segundos e tente de novo.");
+        if (!await Task.Run(() => Directory.Exists(path))) throw new InvalidOperationException("Não achei essa pasta.");
+        var skip = new EnumerationOptions { IgnoreInaccessible = true }; // já deixa de fora o que é oculto ou do sistema
+        // shortcut: só os 500 primeiros de cada nível; se alguém tiver mais jogos que isso numa pasta, buscar aos poucos
+        IEnumerable<Place> List(IEnumerable<string> found, bool file) => found.Order(StringComparer.CurrentCultureIgnoreCase).Take(500).Select(p => new Place(Path.GetFileName(p), p, file));
+        return await Task.Run(() => (path, Path.GetDirectoryName(path) ?? "", (List<Place>)[.. List(Directory.EnumerateDirectories(path, "*", skip), false), .. exes ? List(Directory.EnumerateFiles(path, "*.exe", skip), true) : []]));
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern bool GetVolumeInformationW(string root, IntPtr name, int nameSize, out uint serial, IntPtr longest, IntPtr flags, IntPtr system, int systemSize);
 

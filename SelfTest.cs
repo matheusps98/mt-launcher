@@ -132,6 +132,15 @@ static class SelfTest
         Is(!Drives.Answers("X", 200, () => hung.WaitOne()).Result && !Drives.Answers("X", 200, () => hung.WaitOne()).Result && clock.ElapsedMilliseconds < 1500, "disco travado não prende o launcher");
         hung.Set();
         Is(woke.WaitOne(2000) && Drives.Answers("X", 200, () => { }).Result, "disco que volta a responder avisa a tela");
+        var level = Path.Combine(hd, "nivel");
+        Directory.CreateDirectory(Path.Combine(level, "Jogo"));
+        foreach (var f in new[] { "jogo.exe", "leia.txt" }) File.WriteAllText(Path.Combine(level, f), "");
+        var (_, up, all) = Drives.Look(level, true).Result;
+        Is(up == hd && all.Select(p => (p.Name, p.File)).SequenceEqual([("Jogo", false), ("jogo.exe", true)]) && Drives.Look(level, false).Result.Places.Count == 1, "escolha pelo controle: mostra pastas, e executáveis só quando pede");
+        Is(Drives.Look("", false).Result.Places.Any(p => p.Path == Path.GetPathRoot(hd)) && Drives.Look(Path.GetPathRoot(hd)!, false).Result.Up == "", "escolha pelo controle: começa nos discos e volta a eles");
+        var lost = "";
+        try { Drives.Look(level + "x", false).Wait(); } catch (AggregateException e) { lost = e.InnerException!.Message; }
+        Is(lost == "Não achei essa pasta.", "escolha pelo controle: pasta que sumiu");
 
         var here = Path.Combine(hd, "a.bin");
         string away = (here[0] == 'Q' ? "R" : "Q") + here[1..];
