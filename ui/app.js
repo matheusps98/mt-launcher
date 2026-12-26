@@ -79,6 +79,7 @@ let newer, getting; // versão nova no GitHub, e quanto dela já baixou
 function drawNews() {
   const b = $('#news'), busy = getting != null, find = $('#scan');
   find.hidden = !S.games.length || S.job.kind === 'play';
+  $('#gear').hidden = S.job.kind === 'play';
   find.disabled = S.job.kind === 'copy';
   find.textContent = scanning ? 'Procurando' : 'Atualizar lista';
   b.hidden = !newer || S.job.kind === 'play';
@@ -184,10 +185,10 @@ function hints() {
   if ($('#pick').open) return [[[0], 'Escolher'], [[1], 'Voltar']];
   if ($('#cloud').open) return [[[0], f?.dataset.act === 'stream' ? S.cloud ? 'Voltar ao jogo' : 'Abrir' : 'Escolher'], [[1], 'Voltar']];
   if (sheet) return [[[0], f?.matches('input') ? 'Escrever' : 'Escolher'], [[1], 'Voltar'], [[4, 5], 'Trocar de seção']];
-  if (!g) return [[[0], 'Escolher pasta']];
+  if (!g) return [[[0], f?.matches('.btn, .play') ? f.textContent : 'Escolher'], [[2], 'Ajustes']];
   if (playing()) return $('.play:enabled') ? [[[0], 'Pular e abrir']] : [];
   if (S.job.ending && r === g) return [[[4, 5], 'Passar jogos']];
-  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.act === 'cloud' ? 'Jogos em nuvem' : on.act === 'scan' ? 'Atualizar lista' : on.sheet ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
+  const on = f?.dataset ?? {}, a = on.act === 'add' ? 'Adicionar jogos' : on.act === 'cloud' ? 'Jogos em nuvem' : on.act === 'scan' ? 'Atualizar lista' : on.sheet || on.act === 'settings' ? 'Abrir' : on.act === 'upgrade' ? 'Atualizar' : on.seg ? 'Escolher perfil' : on.act === 'end' ? 'Finalizar jogo' : r === g ? 'Voltar ao jogo' : g.found ? 'Jogar' : 'Apontar pasta';
   return [[[0], a], ...(r === g ? [[[1], 'Finalizar jogo']] : [[[3], 'Trocar perfil']]), [[2], 'Ajustes'], [[4, 5], 'Passar jogos'], [[8], S.big ? 'Sair do Big Picture' : 'Big Picture'], ...(r || cloud() ? [[[16], `Segure para finalizar ${(r || cloud()).name}`]] : [])];
 }
 function drawHints() {
@@ -440,10 +441,11 @@ function drawSheet() {
   <div class="body"><div class="head"><h2 id="sheetTitle">${title}</h2>${btn('close', key(1) + 'Fechar', 'btn quiet')}</div>${body}</div>`;
   d.querySelector('.body').scrollTop = top ?? 0;
 }
-const tabs = () => [['perfis', 'Perfis'], ['partidas', 'Partidas'], ['analise', 'Análise'], ...tags(game())];
+const tabs = () => !game() ? [['controle', 'Controle']] : [['perfis', 'Perfis'], ['partidas', 'Partidas'], ['analise', 'Análise'], ...tags(game())];
 let lastSheet = 'Desempenho'; // o botão X volta para a última ficha aberta
 let byCell; // aberto por uma ficha da tela, e não pelo botão X
 function openSheet(name) {
+  if (!game()) name = 'controle'; // o resto vale por jogo, e ainda não há nenhum
   if (!$('#sheet').open) byCell = !!document.activeElement.closest('[data-sheet]');
   sheet = lastSheet = name;
   if (name === 'analise') analyze(game());
@@ -484,6 +486,7 @@ function arrived(fresh, show) {
   else toast(`${list(fresh.map(g => g.name))} ${fresh.length > 1 ? 'entraram' : 'entrou'} na lista. A análise aparece antes da primeira partida.`, true);
 }
 const actions = {
+  settings: () => openSheet(lastSheet),
   scan: () => scan(true),
   add: async () => {
     const old = new Set(S.games.map(g => g.id));
@@ -725,7 +728,7 @@ document.addEventListener('keydown', e => {
 const press = {
   0: () => { const f = document.activeElement; f?.matches('input') ? type(f) : f?.click(); },
   1: () => modal() ? modal().close() : running() && running() === game() && actions.end(),
-  2: () => modal() || playing() || !game() || openSheet(lastSheet),
+  2: () => modal() || playing() || actions.settings(),
   3: () => { if (modal() || S.job.kind === 'copy' || playing() || !game()) return; const i = S.profiles.indexOf(profileOf(game())); choose('perfil', S.profiles[(i + 1) % S.profiles.length].id); },
   4: () => turn(-1), 5: () => turn(1),
   8: () => modal() || actions.big(),

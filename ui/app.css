@@ -71,7 +71,7 @@ p { max-width: 62ch; overflow-wrap: anywhere; } /* o caminho de uma pasta pode n
 #top { grid-area: 1 / 1; z-index: 2; display: flex; align-items: center; gap: 11px; padding-left: 20px; background: linear-gradient(180deg, #060a13e0, #060a1300); app-region: drag; font: 600 17px/1 var(--display); letter-spacing: .01em; }
 #top > img { width: 28px; height: 28px; }
 #count { color: var(--fog); font-weight: 400; font-size: 15px; margin-left: 8px; }
-#scan, #news { app-region: no-drag; white-space: nowrap; margin-left: 12px; font: 600 15px/1.2 var(--body); }
+#scan, #gear, #news { app-region: no-drag; white-space: nowrap; margin-left: 12px; font: 600 15px/1.2 var(--body); }
 .win { display: flex; align-self: flex-start; margin-left: auto; app-region: no-drag; }
 .win button { width: 46px; height: 34px; display: grid; place-items: center; }
 .win svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.1; }
@@ -225,7 +225,7 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--cold
 .go::before, .go:hover:enabled::before { background: linear-gradient(180deg, #ffa646, #ff6b2c); box-shadow: none; }
 .go:hover:enabled::before { background: linear-gradient(180deg, #ffbd70, #ff8142); }
 .go:disabled { color: var(--fog); } .go:disabled::before { background: var(--lift); }
-.launch .btn .ic { width: 18px; height: 18px; }
+:is(.launch .btn, #gear) .ic { width: 18px; height: 18px; }
 .cuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 .cut { position: relative; padding: 11px 14px 12px 32px; border-radius: 3px; background: #0b1322a6; box-shadow: inset 0 0 0 1px var(--line); text-align: left; }
 .cut::before { content: ""; position: absolute; left: 14px; top: 13px; bottom: 13px; width: 5px; border-radius: 1px; transform: skewX(var(--lean)); background: var(--line); }
