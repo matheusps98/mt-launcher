@@ -36,6 +36,10 @@ Em Este jogo > Opções de abertura, dá para passar texto ao jogo, como -dx11. 
 
 Também copia jogos para o SSD, levando os saves de volta ao HD quando a cópia é apagada.
 
+Se o jogo inteiro não cabe, dá para copiar só 4, 8, 16 ou 32 GB, em Este jogo > SSD. Vão os programas do jogo, os arquivos que ele leu ao abrir da última vez e os lidos há menos tempo. O resto continua no HD, ligado por atalhos do Windows (links simbólicos), então o HD precisa estar conectado para jogar. O Windows pede permissão de administrador uma vez por cópia, para criar esses atalhos.
+
+A Pré-carga na memória, em Desempenho, é outra coisa: ela lê do HD para a memória enquanto o jogo abre, até metade da memória livre, e não ocupa espaço no SSD.
+
 ## Jogos em nuvem
 
 Ao lado de Adicionar jogos fica Jogos em nuvem, por enquanto com o Xbox Cloud Gaming. A página do Xbox abre dentro do próprio launcher, em tela cheia, e dá para usar com o controle.

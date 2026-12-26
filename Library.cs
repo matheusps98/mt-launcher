@@ -22,6 +22,7 @@ class Game
     public string ProfileId { get; set; } = "equilibrado";
     public long Size { get; set; }
     public string Ssd { get; set; } = "";  // "", "parcial" ou "pronta"
+    public int SsdPart { get; set; } // GB pedidos quando só uma parte vai para o SSD; 0 = o jogo inteiro
     public string LastDriver { get; set; } = "";
     public List<uint> Touched { get; set; } = []; // ajustes do driver que este launcher mudou
     public bool GpuPref { get; set; }
@@ -170,6 +171,8 @@ class Library
     public string SsdDir(Game g) => Path.Combine(C.SsdRoot, g.Id);
     public string RootOf(Game g) => g.Ssd == "pronta" ? SsdDir(g) : g.Root;
     public string ExePath(Game g) => Path.Combine(RootOf(g), g.Exe);
+    /// O arquivo que diz se o jogo está ao alcance: com só uma parte no SSD, ele ainda precisa do HD.
+    public string Proof(Game g) => g.SsdPart > 0 ? Path.Combine(g.Root, g.Exe) : ExePath(g);
 
     static FileInfo[] Exes(string dir, int depth) =>
         [.. new DirectoryInfo(dir).EnumerateFiles("*.exe", new EnumerationOptions { RecurseSubdirectories = depth > 0, MaxRecursionDepth = depth })
@@ -314,8 +317,10 @@ class Library
             C.Dropped.Add(g.Root); // a pasta antiga, se ainda existir, é o mesmo jogo
             C.Dropped.RemoveAll(p => p.Equals(folder, StringComparison.OrdinalIgnoreCase));
         }
+        var moved = !folder.Equals(g.Root, StringComparison.OrdinalIgnoreCase);
         (g.Root, g.Exe, g.Size) = (folder, Path.GetRelativePath(folder, exe), size);
         Save();
+        if (moved && g.SsdPart > 0) await DropSsd(g, (_, _, _) => { }, default); // os atalhos da parte no SSD apontam para a pasta antiga
     }
 
     /// Um HD externo pode voltar com outra letra: segue o mesmo disco. Devolve a letra nova, ou nulo se nada mudou.
@@ -401,6 +406,7 @@ class Library
             ct.ThrowIfCancellationRequested();
             if (f.Name.EndsWith(".launcher-part")) continue;
             var d = new FileInfo(Path.Combine(to, Path.GetRelativePath(from, f.FullName)));
+            if (d.Exists && d.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue; // atalho para o próprio original (Part)
             var newer = d.Exists ? (f.LastWriteTimeUtc - d.LastWriteTimeUtc).TotalSeconds : double.MaxValue;
             if (newer > 2 || (Math.Abs(newer) <= 2 && f.Length != d.Length)) work.Add((f, d.FullName)); // 2 s = precisão do FAT/exFAT
         }
@@ -422,19 +428,32 @@ class Library
                         progress(done += n, total, done / clock.Elapsed.TotalSeconds);
                     }
                 File.SetLastWriteTimeUtc(part, src.LastWriteTimeUtc);
+                File.SetCreationTimeUtc(part, src.CreationTimeUtc); // é por ela que se sabe o que o jogo gravou depois de instalado
                 File.Move(part, dst, true);
             }
             finally { File.Delete(part); }
         }
     }
 
-    public async Task CopyToSsd(Game g, Action<long, long, double> progress, CancellationToken ct)
+    /// Com part, só essa quantidade de GB vai para o SSD, e o resto do jogo continua no HD.
+    public async Task CopyToSsd(Game g, int part, Action<long, long, double> progress, CancellationToken ct)
     {
         var dir = SsdDir(g);
         (var have, g.Size) = await Task.Run(() => (Directory.Exists(dir) ? SizeOf(dir) : 0, SizeOf(g.Root)));
+        var need = g.SsdPart > 0 ? g.SsdPart * GB - have : g.Size - have; // continuar uma cópia parada segue o que foi pedido nela
+        List<string>? rest = null;
+        if (g.Ssd == "" && part > 0) (rest, need) = await Task.Run(() => Part.Choose(g.Root, Reads.Of(g), part * GB), ct);
         var free = new DriveInfo(Path.GetPathRoot(C.SsdRoot)!).AvailableFreeSpace;
-        if (free < g.Size - have + 10 * GB)
-            throw new InvalidOperationException($"Falta espaço no SSD. O jogo ocupa {Gb(g.Size)}, há {Gb(free)} livres e o launcher deixa 10 GB de folga.");
+        if (free < need + 10 * GB)
+            throw new InvalidOperationException($"Falta espaço no SSD. {(rest == null && g.SsdPart == 0 ? "O jogo ocupa" : "Esta parte ocupa")} {Gb(need)}, há {Gb(free)} livres e o launcher deixa 10 GB de folga.");
+        if (rest != null)
+        {
+            // Os atalhos vêm antes da cópia: dali em diante, o que falta copiar é só o que ainda não existe na pasta do SSD.
+            await Task.Run(() => Erase(dir));
+            try { await Part.Make(g.Root, dir, rest); }
+            catch { await Task.Run(() => Erase(dir)); throw; }
+            g.SsdPart = part;
+        }
         g.Ssd = "parcial";
         Save();
         await Task.Run(() => CopyNewer(g.Root, dir, progress, ct));
@@ -451,10 +470,24 @@ class Library
             if (!Directory.Exists(g.Root)) throw new InvalidOperationException($"Conecte o HD com a pasta {g.Root}. Os saves da cópia precisam voltar para lá antes de apagar.");
             await Task.Run(() => CopyNewer(dir, g.Root, progress, ct));
         }
-        if (!Guid.TryParse(new DirectoryInfo(dir).Name, out _)) throw new InvalidOperationException("Pasta inesperada no SSD: " + dir);
-        if (Directory.Exists(dir)) await Task.Run(() => Directory.Delete(dir, true));
-        g.Ssd = "";
+        await Task.Run(() => Erase(dir));
+        (g.Ssd, g.SsdPart) = ("", 0);
         Save();
+    }
+
+    /// Apaga a pasta de um jogo no SSD. Dos atalhos para o HD, some só o atalho.
+    internal static void Erase(string dir)
+    {
+        if (!Guid.TryParse(new DirectoryInfo(dir).Name, out _)) throw new InvalidOperationException("Pasta inesperada no SSD: " + dir);
+        if (Directory.Exists(dir)) Clear(new(dir));
+        // Escrito à mão para nunca entrar num atalho: do outro lado estão os arquivos do HD.
+        static void Clear(DirectoryInfo d)
+        {
+            foreach (var f in d.EnumerateFileSystemInfos())
+                if (f is DirectoryInfo sub && !sub.Attributes.HasFlag(FileAttributes.ReparsePoint)) Clear(sub);
+                else f.Delete();
+            d.Delete();
+        }
     }
 
     static string Gb(long b) => (b / (double)GB).ToString("0.0", new System.Globalization.CultureInfo("pt-BR")) + " GB";
@@ -623,11 +656,11 @@ class Library
         if (last?.Game == g.Id && !last.Value.Work.IsCompleted) return;
         last?.Stop.Cancel();
         var stop = new CancellationTokenSource();
-        var on = Settings.Get(ProfileOf(g), "ram") != "0" && !OnSystemDrive(ExePath(g));
+        var on = Settings.Get(ProfileOf(g), "ram") != "0" && !OnSystemDrive(Proof(g));
         vetting = (g.Id, stop, Task.Run(async () =>
         {
             if (last != null) await last.Value.Work; // um jogo por vez, para não dobrar a fila do HD ao passar por vários
-            try { if (on && !stop.IsCancellationRequested) Reads.Vet(RootOf(g), ExePath(g), stop.Token, report); }
+            try { if (on && !stop.IsCancellationRequested) Reads.Vet(g.Root, Proof(g), stop.Token, report); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // HD desconectado
             report?.Invoke(1); // acabou ou parou no meio: a tela tira o aviso
         }));
@@ -637,10 +670,13 @@ class Library
     {
         var p = ProfileNow(g, Ultra.OnBattery);
         var exe = ExePath(g);
-        if (!await Drives.Answers(exe, 15000)) throw new InvalidOperationException($"O disco {exe[..2]} não está respondendo. Desconecte o cabo, espere 10 segundos e ligue de novo.");
-        if (!await Task.Run(() => File.Exists(exe))) throw new InvalidOperationException($"Não achei {exe}. Conecte o HD ou aponte a nova pasta do jogo.");
+        foreach (var file in new[] { Proof(g), exe }.Distinct())
+        {
+            if (!await Drives.Answers(file, 15000)) throw new InvalidOperationException($"O disco {file[..2]} não está respondendo. Desconecte o cabo, espere 10 segundos e ligue de novo.");
+            if (!await Task.Run(() => File.Exists(file))) throw new InvalidOperationException($"Não achei {file}. Conecte o HD ou aponte a nova pasta do jogo.");
+        }
         Vet(g);
-        report("files", "ok", (p == ProfileOf(g) ? "" : $"Fora da tomada, com o perfil {p.Name}. ") + (g.Ssd == "pronta" ? "Abrindo da cópia no SSD" : "Abrindo de " + g.Root));
+        report("files", "ok", (p == ProfileOf(g) ? "" : $"Fora da tomada, com o perfil {p.Name}. ") + (g.Ssd != "pronta" ? "Abrindo de " + g.Root : g.SsdPart > 0 ? $"Abrindo com {g.SsdPart} GB no SSD e o resto no HD" : "Abrindo da cópia no SSD"));
 
         var (tuned, cuts) = await Task.Run(() => Quality(g, p, exe, report));
         try
@@ -666,9 +702,9 @@ class Library
             var budget = Math.Min(long.Parse(Settings.Get(p, "ram")) * GB, (long)new Microsoft.VisualBasic.Devices.ComputerInfo().AvailablePhysicalMemory / 2);
             var ahead = budget > 0 && !OnSystemDrive(exe) && Reads.Works(g.Root);
             if (budget == 0) report("ram", "skip", "Desligada neste perfil");
-            else if (OnSystemDrive(exe)) report("ram", "skip", "Desnecessária, o jogo está no SSD");
+            else if (OnSystemDrive(exe)) report("ram", "skip", g.Ssd == "pronta" && g.SsdPart > 0 ? "Desnecessária, o que ele lê ao abrir já está no SSD" : "Desnecessária, o jogo está no SSD");
             else if (!ahead) report("ram", "skip", "Este Windows ou este disco não anota o que o jogo lê");
-            else report("ram", "ok", Reads.Of(g).Length is > 0 and var count ? $"Lendo {count} arquivos na frente do jogo" : "Nesta vez o launcher anota o que o jogo lê; na próxima, lê na frente dele");
+            else report("ram", "ok", Reads.Of(g).Length is > 0 and var count ? $"Lendo {count} arquivos na frente do jogo, até {Gb(budget)} da memória livre" : "Nesta vez o launcher anota o que o jogo lê; na próxima, lê na frente dele");
 
             report("start", "run", "Abrindo o jogo");
             if (cuts.Contains(Analysis.Screen)) Display.Lower();

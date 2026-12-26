@@ -20,6 +20,7 @@ static class Program
         if (args.Contains("--helper")) return Helper.Run();
         if (args.Contains("--install-task")) return Helper.InstallTask();
         if (args.Contains("--pad")) return Pad.Agent(args);
+        if (args is ["--links", var links]) return Part.Run(links);
         if (!Lock()) { global::Main.Tell(Shortcut.Show); return 0; } // já aberto: traz a janela para a frente
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.Dark); // barra de título escura
@@ -374,7 +375,7 @@ class Main : Form
             case "icon": return await Task.Run(() => lib.IconOf(G()));
             case "poster": return await lib.Art.Poster(a.GetProperty("app").GetInt32());
             case "art": return await lib.Art.Get(G(), Str("kind"));
-            case "toSsd": return await Run("copy", G(), ct => lib.CopyToSsd(G(), Copying, ct));
+            case "toSsd": return await Run("copy", G(), ct => lib.CopyToSsd(G(), a.TryGetProperty("part", out var part) ? int.Parse(part.GetString()!) : 0, Copying, ct));
             case "dropSsd": return await Run("copy", G(), ct => lib.DropSsd(G(), Copying, ct));
             case "cloud":
                 if (jobKind == "play") throw new InvalidOperationException("Feche o jogo antes de abrir os jogos em nuvem.");
@@ -557,7 +558,7 @@ class Main : Form
     bool shown; // a tela já recebeu a lista de jogos
     async Task<object> State()
     {
-        var games = Library.Sorted(lib.C.Games).Select(g => (g, exe: lib.ExePath(g))).ToList();
+        var games = Library.Sorted(lib.C.Games).Select(g => (g, exe: lib.Proof(g))).ToList();
         var quiet = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // discos que não respondem
         await Task.WhenAll(games.SelectMany(x => new[] { x.exe, Path.Combine(x.g.Root, x.g.Exe) }).DistinctBy(Path.GetPathRoot).ToList().Select(async f => { if (!await Drives.Answers(f, shown ? Drives.Patience : Drives.Opening)) quiet.Add(Path.GetPathRoot(f)!); }));
         shown = true;
@@ -569,7 +570,7 @@ class Main : Form
         }
         // Um HD parado pode levar segundos para responder, então nada disso roda na janela.
         var (seen, cache, unlimited, xbox, free) = await Task.Run(() => (
-            games.Select(x => (Found: !Stuck(x.exe) && File.Exists(x.exe), Direct: !Stuck(x.exe) && Library.Direct(lib.RootOf(x.g), x.exe) != null, Drive: Stuck(x.g.Root) ? $"{x.g.Root[..2]} sem resposta" : Drive(x.g.Root))).ToList(),
+            games.Select(x => (Found: !Stuck(x.exe) && File.Exists(x.exe), Direct: !Stuck(x.exe) && Library.Direct(lib.RootOf(x.g), lib.ExePath(x.g)) != null, Drive: Stuck(x.g.Root) ? $"{x.g.Root[..2]} sem resposta" : Drive(x.g.Root))).ToList(),
             Library.ShaderCache(), lib.GpuName != "" && Library.CacheUnlimited(), Library.XboxDriver(),
             new DriveInfo(Path.GetPathRoot(lib.C.SsdRoot)!).AvailableFreeSpace));
         return new
@@ -577,7 +578,7 @@ class Main : Form
             gpu = new { name = lib.GpuName, gen = lib.GpuGen, driver = lib.DriverVersion },
             settings = Settings.All, clouds = Cloud.All, cloud = cloud?.Id ?? "", cuts = Analysis.All, profiles = lib.C.Profiles, cache = new { bytes = cache, unlimited }, xbox, ssdFree = free,
             nvidiaApp = File.Exists(NvidiaApp), big, lib.C.BigStart, lib.C.SavesTo, battery = new { has = !SystemInformation.PowerStatus.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery), profile = lib.C.BatteryProfile }, phone = phone.View(), pad = new { on = padOn, charge, hold = lib.C.PadHold, always = Pad.AgentOn }, job = new { kind = jobKind, game = jobGame, live = jobLive },
-            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, x.g.Args, x.g.Store, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
+            games = games.Zip(seen, (x, s) => new { x.g.Id, x.g.Name, x.g.Root, x.g.Exe, x.g.ProfileId, x.g.Size, x.g.Ssd, x.g.SsdPart, x.g.LastDriver, x.g.Tune, x.g.Cuts, x.g.Played, x.g.Favorite, x.g.Args, x.g.Store, Speed = lib.C.Speeds.GetValueOrDefault(x.g.Volume), Fresh = !x.g.Seen && x.g.LastDriver == "", Tuned = Library.Tuned(x.g), Tunable = Tuner.For(x.exe) != null, Last = lib.History.Of(x.g.Id).FirstOrDefault(), s.Found, s.Direct, s.Drive, Saves = Saves.Copies(x.g), Stuck = Stuck(x.exe), System = Library.OnSystemDrive(x.g.Root) }),
         };
     }
 

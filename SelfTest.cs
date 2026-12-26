@@ -16,7 +16,7 @@ static class SelfTest
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var tmp = Directory.CreateTempSubdirectory("launcher-test").FullName;
-        try { Page(); Cellphone(); Profiles(); Copy(tmp); Scan(tmp); SaveCopies(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
+        try { Page(); Cellphone(); Profiles(); Copy(tmp); Partly(tmp); Scan(tmp); SaveCopies(tmp); if (Library.Gpu().Name != "") Driver(); else Console.WriteLine("--    sem placa NVIDIA, driver não testado"); Controller(); ClosedGame(); Shop(tmp); Matches(tmp); Quality(tmp); Cuts(tmp); NothingToChange(); Upgrade(); Machine(); Admin(); }
         catch (Exception e) { Is(false, e.ToString()); }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine(failed == 0 ? "tudo certo" : failed + " falha(s)");
@@ -160,6 +160,59 @@ static class SelfTest
         refused = false;
         try { saves.Keep(); } catch (InvalidOperationException) { refused = true; }
         Is(refused && Kept().SequenceEqual(before), "sem o HD, não guarda cópia pela metade");
+    }
+
+    static void Partly(string tmp)
+    {
+        string hd = Path.Combine(tmp, "parte", "hd"), ssd = Path.Combine(tmp, "parte", "LauncherSSD", Guid.NewGuid().ToString("N")), store = Path.Combine(tmp, "parte", "copias");
+        void Put(string name, int size, int days) { var f = Path.Combine(hd, name); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllBytes(f, new byte[size]); File.SetLastAccessTimeUtc(f, DateTime.UtcNow.AddDays(-days)); }
+        Put("Jogo.exe", 40, 90); Put(@"bin\motor.dll", 30, 90); Put(@"dados\menu.pak", 100, 90); Put(@"dados\fase1.pak", 60, 1); Put(@"dados\fase2.pak", 50, 80); Put(@"dados\mundo.pak", 900, 1);
+        Put(@"filmes\fim.bik", 500, 90); Put(@"SaveData\1.sav", 400, 90);
+        File.SetCreationTimeUtc(Path.Combine(hd, "Jogo.exe"), DateTime.UtcNow.AddDays(-1));
+        var (stay, copied) = Part.Choose(hd, [@"dados\menu.pak"], 240);
+        Is(copied == 230 && stay.Order().SequenceEqual(new[] { @"dados\fase2.pak", @"dados\mundo.pak", @"filmes\", @"SaveData\" }.Order()), "parte no SSD: programas, depois o que o jogo lê ao abrir, depois o lido há menos tempo, sem passar do tamanho");
+        Is(Part.Choose(hd, [], 0).Copied == 70, "parte no SSD: os programas vão sempre");
+
+        // Junção não pede administrador e, para apagar, se comporta como o atalho de pasta.
+        void Junction(string at, string to) => Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{at}\" \"{to}\"") { CreateNoWindow = true })!.WaitForExit();
+        Directory.CreateDirectory(ssd);
+        Junction(Path.Combine(ssd, "filmes"), Path.Combine(hd, "filmes"));
+        var inside = File.Exists(Path.Combine(ssd, "filmes", "fim.bik"));
+        Library.Erase(ssd);
+        Is(inside && !Directory.Exists(ssd) && new FileInfo(Path.Combine(hd, "filmes", "fim.bik")).Length == 500, "apagar a parte do SSD não apaga nada do HD");
+        Junction(Path.Combine(hd, "volta"), hd);
+        var refused = false;
+        try { Part.Choose(hd, [], 240); } catch (InvalidOperationException) { refused = true; }
+        Directory.Delete(Path.Combine(hd, "volta"));
+        Is(refused, "pasta de jogo com atalho dentro não é dividida");
+
+        try { Part.Link(hd, ssd, stay); }
+        catch (IOException)
+        {
+            if (Directory.Exists(ssd)) Library.Erase(ssd);
+            Console.WriteLine("--    sem administrador nem modo de desenvolvedor, os atalhos da parte no SSD não foram testados");
+            return;
+        }
+        string In(string root, string name) => Path.Combine(root, name);
+        string[] Own() => [.. new DirectoryInfo(ssd).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).Select(f => Path.GetRelativePath(ssd, f.FullName)).Order()];
+        long total = 0;
+        Library.CopyNewer(hd, ssd, (_, all, _) => total = all, default);
+        Is(total == 230 && Own().SequenceEqual(new[] { @"bin\motor.dll", @"dados\fase1.pak", @"dados\menu.pak", "Jogo.exe" }), "parte no SSD: copia só o escolhido");
+        Is(Directory.EnumerateFiles(hd, "*", SearchOption.AllDirectories).All(f => File.ReadAllBytes(In(ssd, Path.GetRelativePath(hd, f))).Length == new FileInfo(f).Length), "parte no SSD: o jogo acha todos os arquivos");
+        total = -1;
+        Library.CopyNewer(hd, ssd, (_, all, _) => total = all, default);
+        Is(total == -1, "parte no SSD: continuar a cópia não repete nem copia o que ficou no HD");
+
+        File.WriteAllText(In(ssd, @"SaveData\1.sav"), "no HD");
+        File.WriteAllText(In(ssd, @"dados\save2.sav"), "no SSD");
+        var saves = new Saves(store, ssd, In(ssd, "Jogo.exe"), ["x"], [], true);
+        Is(File.ReadAllText(In(hd, @"SaveData\1.sav")) == "no HD" && saves.Find().Count == 2 && saves.Keep(), "parte no SSD: acha os saves dos dois lados");
+        File.WriteAllText(In(ssd, @"SaveData\1.sav"), "estragado");
+        saves.Restore(Saves.Copies(store)[^1].Name);
+        Is(File.ReadAllText(In(hd, @"SaveData\1.sav")) == "no HD", "parte no SSD: voltar um save grava no HD");
+        Library.CopyNewer(ssd, hd, (_, _, _) => { }, default);
+        Library.Erase(ssd);
+        Is(File.ReadAllText(In(hd, @"dados\save2.sav")) == "no SSD" && File.ReadAllText(In(hd, @"SaveData\1.sav")) == "no HD" && new FileInfo(In(hd, @"dados\mundo.pak")).Length == 900 && new FileInfo(In(hd, @"dados\fase2.pak")).Length == 50, "parte no SSD: apagar devolve os saves e deixa o HD inteiro");
     }
 
     static void Copy(string tmp)

@@ -3,12 +3,12 @@ using System.Text.RegularExpressions;
 
 /// Guarda neste PC as últimas cópias dos saves de um jogo, para o caso de o HD falhar ou um save estragar.
 /// Save é o arquivo com jeito de save no caminho, dentro da pasta do jogo ou de uma pasta do usuário com o nome dele.
-class Saves(string store, string root, string exe, string[] names, (string Name, string Path)[] homes)
+class Saves(string store, string root, string exe, string[] names, (string Name, string Path)[] homes, bool linked = false)
 {
     public record Copy(string Name, DateTime At, long Size);
 
     const int Kept = 5;
-    const string InGame = "Pasta do jogo", Part = ".launcher-part";
+    const string InGame = "Pasta do jogo", Half = ".launcher-part";
     // shortcut: acima disto não copia, para não encher o SSD; se aparecer jogo assim, copiar só o que mudou
     const long TooBig = 1L << 30;
     static readonly Regex Like = new(@"sav(?!ed[\\/])(e|\b)", RegexOptions.IgnoreCase); // "Saved" sozinho é a pasta de tudo dos jogos Unreal
@@ -24,7 +24,7 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
     static string Store(Game g) => Path.Combine(Library.Data, "saves", g.Id);
 
     public static Saves Of(Game g, string root) => new(Store(g), root, Path.Combine(root, g.Exe),
-        [g.Name, new DirectoryInfo(g.Root).Name, Regex.Replace(Path.GetFileNameWithoutExtension(g.Exe), "-Win64-Shipping$", "")], Mine);
+        [g.Name, new DirectoryInfo(g.Root).Name, Regex.Replace(Path.GetFileNameWithoutExtension(g.Exe), "-Win64-Shipping$", "")], Mine, g.Ssd == "pronta" && g.SsdPart > 0);
 
     static string Plain(string name) => Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]", "");
 
@@ -41,13 +41,14 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
                     if (name == "Jogos salvos" || Like.IsMatch(Path.GetRelativePath(home, f.FullName))) found[$"{name}/{Path.GetRelativePath(home, f.FullName).Replace('\\', '/')}"] = f;
         if (!File.Exists(exe)) return found;
         var installed = File.GetCreationTimeUtc(exe); // na pasta do jogo, só o que ele gravou: o resto com "save" no nome veio na instalação
-        foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", Every))
-            if (f.LastWriteTimeUtc > installed && Like.IsMatch(Path.GetRelativePath(root, f.FullName))) found[$"{InGame}/{Path.GetRelativePath(root, f.FullName).Replace('\\', '/')}"] = f;
+        // com só uma parte no SSD, os saves podem estar do outro lado de um atalho para o HD
+        foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", linked ? new() { RecurseSubdirectories = true, AttributesToSkip = 0 } : Every))
+            if (Like.IsMatch(Path.GetRelativePath(root, f.FullName)) && Part.Real(f) is var real && real.LastWriteTimeUtc > installed) found[$"{InGame}/{Path.GetRelativePath(root, f.FullName).Replace('\\', '/')}"] = real;
         return found;
     }
 
     public static Copy[] Copies(Game g) => Copies(Store(g));
-    static Copy[] Copies(string store) => !Directory.Exists(store) ? [] :
+    internal static Copy[] Copies(string store) => !Directory.Exists(store) ? [] :
         [.. new DirectoryInfo(store).GetFiles("*.zip").OrderByDescending(f => f.Name).Select(f => new Copy(f.Name, f.LastWriteTimeUtc, f.Length))];
 
     static readonly Regex Ours = new(@"^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d-\d{3}\.zip$");
@@ -125,16 +126,17 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
             var work = zip.Entries.Select(e => (Entry: e, Cut: e.FullName.IndexOf('/')))
                 .Select(x => (x.Entry, Home: places[x.Entry.FullName[..x.Cut]], Name: x.Entry.FullName[(x.Cut + 1)..])).Select(x => (x.Entry, x.Home, To: Path.GetFullPath(x.Name, x.Home))).ToList();
             if (work.Any(x => !x.To.StartsWith(x.Home, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Esta cópia aponta para fora das pastas do jogo e não foi usada.");
+            work = [.. work.Select(x => x with { To = Part.Real(new(x.To)).FullName })];
             try
             {
                 foreach (var (entry, _, to) in work)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                    entry.ExtractToFile(to + Part, true);
+                    entry.ExtractToFile(to + Half, true);
                 }
-                foreach (var (_, _, to) in work) File.Move(to + Part, to, true); // só troca depois que tudo saiu inteiro da cópia
+                foreach (var (_, _, to) in work) File.Move(to + Half, to, true); // só troca depois que tudo saiu inteiro da cópia
             }
-            catch { foreach (var (_, _, to) in work) File.Delete(to + Part); throw; }
+            catch { foreach (var (_, _, to) in work) File.Delete(to + Half); throw; }
         }
         foreach (var old in Copies(store).Skip(Kept)) File.Delete(Path.Combine(store, old.Name));
     }

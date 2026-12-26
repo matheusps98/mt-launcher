@@ -243,6 +243,7 @@ function front(g) {
 }
 
 const copying = g => S.job.kind === 'copy' && S.job.game === g.id;
+const inSsd = g => g.ssd !== 'pronta' ? '' : g.ssdPart ? `${g.ssdPart} GB no SSD` : 'No SSD';
 const copied = g => `Copiando ${Math.floor((live[g.id]?.files?.pct ?? 0) * 100)}%`;
 function tags(g) {
   const p = profileOf(g), on = S.settings.filter(s => s.group === 'Experimental' && value(p, s.key) === 'on' && S.gpu.gen >= s.minGen).map(s => s.label.replace(/ \(.*| mais nova/, ''));
@@ -252,7 +253,7 @@ function tags(g) {
     ['Desempenho', 'Desempenho', value(p, 'ultra') === 'on' ? 'Modo ultra' : value(p, 'ram') === '0' ? 'Normal' : label(p, 'ram') + ' na RAM'],
     ['Overlay', 'Overlay', label(p, 'ov')],
     ['Experimental', 'Experimental', on.join(', ') || 'Nada ligado'],
-    ['arquivos', 'Este jogo', copying(g) ? copied(g) : g.stuck ? 'Sem resposta' : !g.found ? 'Não achei' : g.ssd === 'pronta' ? 'No SSD' : g.drive, !g.found],
+    ['arquivos', 'Este jogo', copying(g) ? copied(g) : g.stuck ? 'Sem resposta' : !g.found ? 'Não achei' : inSsd(g) || g.drive, !g.found],
     ['shaders', 'Shaders', newDriver(g) ? 'Recompilar' : gb(S.cache.bytes), newDriver(g)],
     ['controle', 'Controle', padText(), padOn() && low()],
   ];
@@ -328,7 +329,7 @@ function drawGames(g) {
   const row = S.games.map(x => {
     let b = blades.get(x.id);
     if (!b) { b = document.createElement('button'); b.className = 'blade'; b.dataset.game = x.id; blades.set(x.id, b); watch.observe(b); }
-    const on = near.has(x.id) || x === g, c = on && cover(x), l = on && logo(x), i = c === false && on && icon(x), mark = running() === x ? 'Jogo aberto' : x.stuck ? 'HD sem resposta' : !x.found ? 'HD desconectado' : x.ssd === 'pronta' ? 'No SSD' : '';
+    const on = near.has(x.id) || x === g, c = on && cover(x), l = on && logo(x), i = c === false && on && icon(x), mark = running() === x ? 'Jogo aberto' : x.stuck ? 'HD sem resposta' : !x.found ? 'HD desconectado' : inSsd(x);
     const html = (c ? `<img class="pic" src="${c}" alt="">` : '') + (x.favorite ? ic('star') : '') + `<span class="foot">${i ? `<img class="app" src="${i}" alt="">` : ''}${l ? `<img src="${l}" alt="">` : esc(x.name)}${mark ? `<span class="mark${x.found ? ' good' : ''}">${mark}</span>` : ''}</span>`;
     if (b.html !== html) b.innerHTML = b.html = html;
     b.classList.toggle('off', !x.found);
@@ -401,6 +402,17 @@ const PADSVG = (() => {
 let faults = null, measuring = false;
 const faultText = () => !faults ? '' : !faults.count ? 'O Windows não anotou nenhuma falha de disco nos últimos 30 dias.'
   : `O Windows anotou ${faults.count === 1 ? 'uma falha' : `${faults.count} falhas`} de disco nos últimos 30 dias, a última ${when(faults.last)}. Ele não diz qual foi o disco.`;
+// O launcher deixa 10 GB livres no SSD.
+const ssdPart = (g, busy) => {
+  const room = S.ssdFree - 10 * 2 ** 30, off = busy || !g.found ? 'disabled' : '', parts = [4, 8, 16, 32].filter(n => n * 2 ** 30 < Math.min(g.size, room));
+  const say = g.ssd === 'pronta' ? g.ssdPart ? `${g.ssdPart} GB deste jogo estão no SSD, e o resto é lido do HD. Deixe o HD ligado para jogar.` : 'O jogo abre da cópia no SSD.'
+    : g.ssd ? 'A cópia no SSD está incompleta, então o jogo ainda abre do HD.'
+    : g.size < room ? 'Copiado para o SSD, o jogo carrega bem mais rápido.' : `O jogo inteiro não cabe no SSD${parts.length ? ', mas dá para copiar uma parte' : ''}.`;
+  return `<div class="name">SSD</div><p>${say} Livre no SSD: ${gb(S.ssdFree)}.</p>`
+    + (g.ssd ? `<div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', 'Continuar cópia', 'btn', off)}${btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '')}</div>`
+      : `<div class="row">${g.size < room ? btn('toSsd', `Copiar tudo, ${gb(g.size)}`, 'btn', off) : ''}${parts.map(n => btn('toSsd', `Copiar ${n} GB`, 'btn', `data-part="${n}" ${off}`)).join('')}</div>
+        ${parts.length ? '<p class="dim">Na cópia de uma parte vão os arquivos que o jogo mais usa. O Windows pede permissão uma vez, para ligar essa parte ao resto no HD.</p>' : ''}`);
+};
 const SHEETS = {
   perfis: g => ['Perfis', part(`<p class="dim">O perfil escolhido vale para ${esc(g.name)}. Cada ficha da tela inicial mostra e altera os ajustes dele.</p>`, profiles(g))
     + part(`<div class="row"><input type="text" id="profileName" aria-label="Nome do perfil" value="${esc(profileOf(g).name)}" maxlength="40">${btn('newProfile', 'Criar a partir deste')}${S.profiles.length > 1 ? btn('deleteProfile', 'Apagar perfil', 'btn quiet') : ''}</div>`)
@@ -412,8 +424,7 @@ const SHEETS = {
     return ['Este jogo', part(`<p>${g.stuck ? `O disco ${g.root.slice(0, 2)} ainda não respondeu.` : !g.found ? `Não achei o jogo em ${esc(g.root)}. Conecte o HD ou aponte a nova pasta.` : `${esc(g.root)}, ${gb(g.size)}`}</p>`, btn('relocate', g.found ? 'Trocar pasta' : 'Apontar pasta', 'btn', busy ? 'disabled' : ''))
       + (g.store || g.system && !g.ssd ? '' : part(copying(g)
         ? `<p data-live="files">${esc(live[g.id]?.files?.text ?? 'Listando os arquivos')}</p><progress max="1" value="${live[g.id]?.files?.pct ?? 0}"></progress>${btn('cancel', 'Parar cópia')}`
-        : `<p>${g.ssd === 'pronta' ? 'O jogo abre da cópia no SSD.' : g.ssd ? 'A cópia no SSD está incompleta, então o jogo ainda abre do HD.' : 'Copiado para o SSD, o jogo carrega bem mais rápido.'} Livre no SSD: ${gb(S.ssdFree)}.</p>
-          <div class="row">${g.ssd === 'pronta' ? '' : btn('toSsd', g.ssd ? 'Continuar cópia' : 'Copiar para o SSD', 'btn', busy || !g.found ? 'disabled' : '')}${g.ssd ? btn('dropSsd', 'Apagar do SSD', 'btn', busy ? 'disabled' : '') : ''}</div>`))
+        : ssdPart(g, busy)))
       + part('<div class="name">Disco</div>', `<p>${g.speed ? `Leitura de ${num(g.speed.now)} MB/s, medida ${when(g.speed.at)}. ${esc(g.speed.verdict)}` : 'A velocidade de leitura deste disco ainda não foi medida.'}</p><p class="dim">${faultText()}</p>`,
         btn('speed', measuring ? 'Medindo' : 'Medir velocidade', 'btn', busy || !g.found ? 'disabled' : ''))
       + part('<div class="name">Saves</div>', `<p class="dim">Ao fechar o jogo, o launcher guarda uma cópia dos saves neste PC. Ficam as 5 últimas.</p>`,
@@ -540,7 +551,7 @@ const actions = {
   cloudOff: () => act('cloudOff', {}),
   back: () => S.job.ending || call('back'),
   end: async () => { const r = running(); if (r && !S.job.ending && await ask(`Finalizar ${r.name}? O que não foi salvo no jogo se perde.`, 'Finalizar jogo')) endGame(); },
-  toSsd: () => work('toSsd', 'Cópia pronta. O jogo agora abre do SSD.'),
+  toSsd: d => work('toSsd', d.part ? `Cópia pronta. ${d.part} GB do jogo agora são lidos do SSD.` : 'Cópia pronta. O jogo agora abre do SSD.', d.part ? { part: d.part } : {}),
   dropSsd: async () => await ask('Os saves e arquivos novos voltam para o HD e depois a cópia no SSD é apagada.', 'Apagar do SSD') && work('dropSsd', 'Cópia apagada do SSD.'),
   cancel: () => call('cancel'),
   close: () => $('#sheet').close(),
@@ -625,14 +636,14 @@ async function endGame() {
   await session;
   return true;
 }
-async function work(m, done) {
+async function work(m, done, extra) {
   const id = game().id;
   live[id] = {};
   const before = game().last?.at;
   S.job = { kind: m === 'play' ? 'play' : 'copy', game: id };
   if (m === 'play' && sheet) $('#sheet').close();
   draw();
-  await act(m, { game: id }, done);
+  await act(m, { game: id, ...extra }, done);
   // o resultado da última partida fica visível só se algo precisa de atenção
   if (!Object.values(live[id]).some(s => s.state === 'warn')) live[id] = {};
   draw();
