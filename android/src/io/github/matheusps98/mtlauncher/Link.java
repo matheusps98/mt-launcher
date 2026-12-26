@@ -18,9 +18,11 @@ import java.security.SecureRandom;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
+import javax.crypto.Cipher;
 import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -30,7 +32,7 @@ final class Link {
 
     static final int PORT = 47801;
     private static final byte[] MARK = "MTL1".getBytes(StandardCharsets.US_ASCII);
-    private static final int GONE = 6000, WAIT = 8000;
+    private static final int GONE = 6000, WAIT = 8000, AGAIN = 30, DEAF = 1500;
 
     private final SharedPreferences store;
     private final Events events;
@@ -41,7 +43,7 @@ final class Link {
 
     // o que a tela mostra
     volatile String pc = "", note = "";
-    volatile boolean on, noDriver, pairing;
+    volatile boolean on, noDriver, pairing, deaf; // deaf: o PC não responde ao mouse e ao teclado
 
     // entrar com o código
     private boolean away; // a pessoa está digitando um código: não voltar sozinho ao PC de antes
@@ -57,6 +59,12 @@ final class Link {
     private int unheard;
     private byte[] report = new byte[12];
     private int again;
+
+    // mouse e teclado: em ordem e uma vez só. O próximo lote sai quando o PC confirma este
+    private final java.util.ArrayDeque<byte[]> hands = new java.util.ArrayDeque<>();
+    private int slideX, slideY, wheel;
+    private byte[] batch;
+    private long batches, made, went;
 
     Link(SharedPreferences store, String name, Events events) {
         this.store = store;
@@ -85,6 +93,9 @@ final class Link {
             Thread t = new Thread(() -> talk(s), "mandar");
             t.setPriority(Thread.MAX_PRIORITY);
             t.start();
+            Thread h = new Thread(() -> type(s), "digitar");
+            h.setPriority(Thread.MAX_PRIORITY);
+            h.start();
         }
     }
 
@@ -104,6 +115,27 @@ final class Link {
             if (Arrays.equals(now, report)) return;
             report = now;
             again = 4; // repete logo em seguida: um pacote perdido não deixa um botão preso
+            gate.notifyAll();
+        }
+    }
+
+    /** Um clique, um texto ou uma tecla, depois do movimento que veio antes. */
+    void hand(byte[] what) {
+        synchronized (gate) {
+            if (!on) return;
+            settle();
+            hands.add(what);
+            gate.notifyAll();
+        }
+    }
+
+    /** Movimento e rolagem se somam enquanto o lote anterior não volta. */
+    void slide(int x, int y, int turn) {
+        synchronized (gate) {
+            if (!on) return;
+            slideX += x;
+            slideY += y;
+            wheel += turn;
             gate.notifyAll();
         }
     }
@@ -154,6 +186,53 @@ final class Link {
         }
     }
 
+    private void settle() {
+        if (slideX != 0 || slideY != 0) hands.add(ByteBuffer.allocate(5).put((byte) 1).putShort(fit(slideX)).putShort(fit(slideY)).array());
+        if (wheel != 0) hands.add(ByteBuffer.allocate(3).put((byte) 3).putShort(fit(wheel)).array());
+        slideX = slideY = wheel = 0;
+    }
+
+    private static short fit(int v) { return (short) Math.max(-32768, Math.min(32767, v)); }
+
+    private void type(DatagramSocket s) {
+        while (true) {
+            byte[] out;
+            SocketAddress to;
+            boolean news = false;
+            synchronized (gate) {
+                if (socket != s) return;
+                boolean idle = batch == null && hands.isEmpty() && slideX == 0 && slideY == 0 && wheel == 0;
+                long rest = batch == null ? 0 : AGAIN - (now() - went);
+                try { if (idle) gate.wait(); else if (rest > 0) gate.wait(rest); } catch (InterruptedException e) { return; }
+                if (socket != s) return;
+                if (!on || session == null) { hands.clear(); batch = null; slideX = slideY = wheel = 0; continue; } // o que não chegou não aparece depois, em outro lugar
+                if (batch != null && now() - went < AGAIN) continue;
+                if (batch != null && now() - made > DEAF) { hands.clear(); batch = null; news = !deaf; deaf = true; }
+                if (batch == null) {
+                    settle();
+                    ByteArrayOutputStream all = new ByteArrayOutputStream();
+                    while (!hands.isEmpty() && all.size() + hands.peek().length < 1000) { byte[] h = hands.poll(); all.write(h, 0, h.length); }
+                    if (all.size() > 0) try { batch = sealed(++batches, all.toByteArray()); } catch (GeneralSecurityException e) { continue; }
+                    made = now();
+                }
+                went = now();
+                out = batch;
+                to = peer;
+            }
+            if (out != null) try { s.send(new DatagramPacket(out, out.length, to)); } catch (java.io.IOException | IllegalArgumentException e) { if (s.isClosed()) return; }
+            if (news) events.changed();
+        }
+    }
+
+    /** Cifrado, porque aqui passam senhas. O número do lote nunca se repete na mesma conexão. */
+    private byte[] sealed(long n, byte[] plain) throws GeneralSecurityException {
+        byte[] head = cat(MARK, new byte[] {'T'}, ByteBuffer.allocate(8).putLong(n).array());
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(mac(session, new byte[] {'x'}), "AES"), new GCMParameterSpec(128, ByteBuffer.allocate(12).putInt(0).putLong(n).array()));
+        c.updateAAD(head);
+        return cat(head, c.doFinal(plain));
+    }
+
     // ---- ouvir
 
     private void hear(DatagramSocket s) {
@@ -163,11 +242,11 @@ final class Link {
             try {
                 s.receive(in);
                 byte[] p = Arrays.copyOf(box, in.getLength()), out;
-                boolean was = on, lack = noDriver;
+                boolean was = on, lack = noDriver, dumb = deaf;
                 String said = note;
                 synchronized (gate) { out = answer(p, in.getSocketAddress()); }
                 if (out != null) s.send(new DatagramPacket(out, out.length, in.getSocketAddress()));
-                if (was != on || lack != noDriver || !said.equals(note)) events.changed();
+                if (was != on || lack != noDriver || dumb != deaf || !said.equals(note)) events.changed();
             } catch (java.io.IOException e) {
                 if (s.isClosed()) return;
             } catch (GeneralSecurityException | RuntimeException e) {
@@ -202,10 +281,22 @@ final class Link {
                 session = next;
                 peer = from;
                 count = seen = unheard = 0;
+                batches = 0;
+                batch = null;
+                deaf = false;
                 heard = now();
                 on = true;
                 note = "";
                 store.edit().putString("last", pc).apply();
+                return null;
+
+            case 'R':
+                if (session == null || batch == null || p.length != 29 || !from.equals(peer) || ByteBuffer.wrap(p).getLong(5) != batches
+                    || !MessageDigest.isEqual(Arrays.copyOfRange(p, 13, 29), Arrays.copyOf(mac(session, Arrays.copyOf(p, 13)), 16))) return null;
+                heard = now();
+                batch = null;
+                deaf = false;
+                gate.notifyAll();
                 return null;
 
             case 'K':

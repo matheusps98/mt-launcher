@@ -190,11 +190,15 @@ Serve para o PC sem Bluetooth: o controle fica ligado ao celular Android, por Bl
 
 Das próximas vezes, basta abrir os dois: o celular volta sozinho, sem código.
 
-- Deixe o aplicativo aberto na tela enquanto joga. Com ele fechado ou com a tela apagada, o Android não entrega os botões, e o PC solta tudo.
+- O celular segue ligado ao PC com a tela bloqueada ou com outro aplicativo na frente. Uma notificação fixa mostra a conexão e tem o botão Encerrar.
+- Na primeira vez, o aplicativo pede para mostrar a notificação e para sair da economia de bateria. No Samsung, abre também a lista de aplicativos que nunca são suspensos: toque em + e marque MT Launcher.
+- Para o controle funcionar fora do aplicativo, ligue o MT Launcher em Acessibilidade: o Android só entrega os botões à tela aberta ou a um serviço desses. Ele lê só o controle, e só com um PC conectado. Os analógicos fora do aplicativo exigem o Android 14. Se o Android disser que a configuração é restrita, abra as informações do aplicativo, toque nos três pontos e em Permitir configurações restritas.
+- Com a tela apagada pelo botão do celular, o Android não entrega os botões: o primeiro acende a tela e os seguintes já valem. Para jogar com a tela apagada, deixe o aplicativo aberto e vire o celular para baixo.
+- Mouse e teclado, no aplicativo, abre um touchpad e um campo que digita direto no PC, útil para entrar em contas sem levantar. Vale para o Windows todo, menos a tela de senha do Windows e os programas abertos como administrador.
 - O launcher também precisa estar aberto no PC. A vibração do jogo volta para o controle, se o celular souber fazê-lo vibrar.
-- O código vale por 3 minutos e 5 tentativas. Dele sai uma chave que só os dois aparelhos têm, e cada comando vai assinado com ela. O aplicativo só manda botões: não vê nem abre nada no PC.
+- O código vale por 3 minutos e 5 tentativas. Dele sai uma chave que só os dois aparelhos têm: ela assina cada comando e criptografa o que você digita. O aplicativo não vê a tela nem os arquivos do PC, mas quem estiver com o celular conectado pode usar o mouse e o teclado. Para tirar um celular, escolha Esquecer em Ajustes > Controle.
 - O controle virtual usa o driver [ViGEmBus](https://github.com/nefarius/ViGEmBus), da Nefarius, que o instalador do MT Launcher já traz. O projeto dele foi encerrado em 2023, mas a última versão é assinada e funciona no Windows 10 e 11. Desinstalar o MT Launcher não tira o driver, porque outros programas podem usá-lo: para tirar, procure ViGEm Bus Driver nos aplicativos do Windows.
-- Foi testado com um celular e um controle simulados. Falta testar com um celular de verdade.
+- O controle e a conexão por código foram testados com um celular de verdade. O uso fora do aplicativo, o mouse e o teclado, só com um celular simulado.
 
 ## Bom saber
 

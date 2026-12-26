@@ -68,6 +68,24 @@ static class SelfTest
         byte[] forged = [.. press];
         forged[^1] ^= 1;
         Is(!phone.Take(forged, here) && phone.Take(press, here) && !phone.Take(press, here), "celular: comando sem assinatura ou repetido não vale");
+        List<byte[]> done = [];
+        phone.Act = done.Add;
+        byte[] Typed(byte count, params byte[] what)
+        {
+            byte[] head = [.. "MTL1T"u8, 0, 0, 0, 0, 0, 0, 0, count], hidden = new byte[what.Length], tag = new byte[16];
+            using var box = new AesGcm(Mac(Mac(key, [(byte)'s', .. both]), (byte)'x'), 16);
+            box.Encrypt((byte[])[0, 0, 0, 0, .. head.AsSpan(5)], what, hidden, tag, head);
+            return [.. head, .. hidden, .. tag];
+        }
+        byte[] one = Typed(1, 5, 0x0D), spoiled = [.. one];
+        spoiled[14] ^= 1;
+        Is(phone.Hear(spoiled, here).Reply == null && done.Count == 0 && phone.Hear(one, here).Reply is { Length: 29 } && phone.Hear(one, here).Reply is { Length: 29 } && done is [[5, 0x0D]], "celular: teclado cifrado; o lote mexido não vale, e o repetido é confirmado sem digitar de novo");
+        Is(phone.Hear(Typed(4, 1, 0, 1, 0, 2), here).Reply != null && phone.Hear(Typed(3, 5, 0x0D), here).Reply == null && done.Count == 2, "celular: um lote mais velho que o último não vale");
+        var (all, held) = Hands.Read([1, 0xFF, 0xFE, 0, 3, 2, 1, 1, 3, 0, 120, 4, 0, 3, (byte)'a', 0xC3, 0xA7, 5, 0x25], 0);
+        Is(all.Count == 9 && all[0] is { Kind: 0, X: -2, Y: 3, Mouse: 1 } && all[1].Mouse == 2 && all[2] is { Wheel: 120, Mouse: 0x800 } && all[3] is { Kind: 1, Letter: 'a', Stroke: 4 } && all[5].Letter == 'ç' && all[7] is { Key: 0x25, Stroke: 1 } && held == 1, "celular: touchpad, rolagem, texto com acento e setas");
+        var refused = 0;
+        foreach (byte[] odd in (byte[][])[[1, 0], [2, 3, 1], [4, 0, 9, 65], [5, 0x73], [9]]) try { Hands.Read(odd, 0); } catch (Exception) { refused++; }
+        Is(refused == 5, "celular: lote torto ou tecla fora da lista é recusado inteiro");
         // o Windows 10 e o 11 trazem o driver da Microsoft para controles Xbox; sem ele, nenhum controle Xbox funciona, virtual ou não
         var xbox = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", "xusb22.inf"));
         var clock = Stopwatch.StartNew();

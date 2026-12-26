@@ -8,7 +8,7 @@ using System.Text;
 
 /// Recebe pela rede da casa o controle ligado ao celular e o entrega aos jogos por um controle virtual.
 /// É o PC que chama e o celular que responde: assim o firewall do Windows não precisa de nenhuma porta aberta.
-/// A primeira vez pede um código. Dele e de uma troca de chaves sai uma chave que só os dois têm, e que assina cada comando.
+/// A primeira vez pede um código. Dele e de uma troca de chaves sai uma chave que só os dois têm: ela assina cada comando e cifra o que é digitado.
 sealed class Phone : IDisposable
 {
     public const int Port = 47801; // onde o aplicativo do celular escuta
@@ -36,7 +36,8 @@ sealed class Phone : IDisposable
     PhoneLink? on;
     VirtualPad? pad;
     bool failed; // o controle virtual não pôde ser criado
-    ulong seen, sent;
+    ulong seen, sent, typed; // typed: último lote do mouse e do teclado que valeu
+    internal Action<byte[]> Act = Hands.Do;
     long heard, beat;
     bool idle;
     (byte Big, byte Small) shake; // vibração que o jogo pediu
@@ -95,6 +96,7 @@ sealed class Phone : IDisposable
 
     void End()
     {
+        if (peer != null) Hands.Free();
         pad?.Dispose();
         (pad, peer, on, session, opened, shake, failed) = (null, null, null, [], [], default, false);
         nonce = RandomNumberGenerator.GetBytes(16);
@@ -120,7 +122,7 @@ sealed class Phone : IDisposable
                     if (peer != null && now - heard > Gone) { End(); news = true; }
                     if (peer != null)
                     {
-                        if (now - heard > Quiet && !idle) idle = pad?.Set(default) ?? true; // a rede parou com um botão apertado
+                        if (now - heard > Quiet && !idle) { idle = pad?.Set(default) ?? true; Hands.Free(); } // a rede parou com um botão apertado
                         if (now >= beat) { beat = now + 500; Beat(); }
                     }
                     else if (now >= hello)
@@ -170,6 +172,7 @@ sealed class Phone : IDisposable
         switch ((char)p[4])
         {
             case 'I': Take(p, from); return default;
+            case 'T': return (Type(p, from), false);
 
             case 'C' when p.Length == 45:
                 if (p.SequenceEqual(opened)) return (open, false);
@@ -179,7 +182,7 @@ sealed class Phone : IDisposable
                 byte[] both = [.. nonce, .. p.Slice(13, 16)];
                 if (!Same(p[29..], Sign(key, 'c', both))) return default;
                 (opened, open, session) = (p.ToArray(), [.. "MTL1O"u8, .. Sign(key, 'o', both).AsSpan(0, 16)], Sign(key, 's', both));
-                (peer, on, seen, sent, heard, idle, beat, note) = (from, link, 0, 0, Environment.TickCount64, false, 0, "");
+                (peer, on, seen, sent, typed, heard, idle, beat, note) = (from, link, 0, 0, 0, Environment.TickCount64, false, 0, "");
                 var mine = session;
                 Task.Run(() => Plug(mine));
                 return (open, true);
@@ -234,6 +237,19 @@ sealed class Phone : IDisposable
         (seen, heard, idle) = (count, Environment.TickCount64, false);
         pad?.Set(Read(p[13..25])); // se o driver perder este, o celular repete em seguida
         return true;
+    }
+
+    /// Um lote do touchpad e do teclado, cifrado. O celular repete até ouvir a resposta e só então manda o próximo: nada se perde nem entra duas vezes.
+    byte[]? Type(ReadOnlySpan<byte> p, EndPoint from)
+    {
+        if (p.Length <= 29 || peer == null || !from.Equals(peer)) return null;
+        var count = BinaryPrimitives.ReadUInt64BigEndian(p[5..]);
+        if (count < typed) return null;
+        var plain = new byte[p.Length - 29];
+        using (var box = new AesGcm(Sign(session, 'x', []), 16)) box.Decrypt([0, 0, 0, 0, .. p.Slice(5, 8)], p[13..^16], p[^16..], plain, p[..13]);
+        if (count > typed) { Act(plain); typed = count; }
+        (heard, idle) = (Environment.TickCount64, false);
+        return Signed('R', count, []);
     }
 
     /// "Estou aqui": quem já conhece este PC responde, e quem tem o código pode pedir para entrar.

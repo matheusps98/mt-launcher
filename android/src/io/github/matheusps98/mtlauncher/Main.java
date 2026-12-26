@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -40,13 +41,14 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 /** Uma tela só: o controle ligado ao celular, o PC que o recebe e o código que apresenta os dois. */
 public final class Main extends Activity implements Core.Face {
-    private static final int ABYSS = 0xFF060A13, PANEL = 0xFF121E35, LIFT = 0xFF1B2B49, LINE = 0xFF2C4069, ICE = 0xFFEAF1FF, FOG = 0xFF9DB0D0, COLD = 0xFF4DB8FF, HOT = 0xFFFF8A2A, OK = 0xFF5FD6A0, WARN = 0xFFFFC44D;
+    static final int ABYSS = 0xFF060A13, PANEL = 0xFF121E35, LIFT = 0xFF1B2B49, LINE = 0xFF2C4069, ICE = 0xFFEAF1FF, FOG = 0xFF9DB0D0, COLD = 0xFF4DB8FF, HOT = 0xFFFF8A2A, OK = 0xFF5FD6A0, WARN = 0xFFFFC44D;
 
     private static final int FADE = 30000;
 
@@ -59,7 +61,8 @@ public final class Main extends Activity implements Core.Face {
     private AlertDialog talk;
     private PadView drawing;
     private TextView padName, padHelp, pcName, pcHelp, note;
-    private Button bluetooth, connect, change;
+    private Button bluetooth, connect, change, hands;
+    private Touch touch; // o mouse e o teclado, quando estão na tela
     private EditText code;
     private LinearLayout typing, steady;
     private boolean asking, front;
@@ -130,10 +133,10 @@ public final class Main extends Activity implements Core.Face {
     /** Jogando, a tela quase apaga sozinha, e apaga de vez com o celular virado para baixo. Um toque a acende. */
     private void lamp() {
         boolean play = front && link.on;
-        drawing.removeCallbacks(fade);
+        getWindow().getDecorView().removeCallbacks(fade);
         glow(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
-        if (play) drawing.postDelayed(fade, FADE);
-        if (cover != null) if (play) cover.acquire(); else cover.release();
+        if (play) getWindow().getDecorView().postDelayed(fade, FADE);
+        if (cover != null) if (play && touch == null) cover.acquire(); else cover.release();
         if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(link.on); // bloqueado, o próximo botão acende a tela já aqui
     }
 
@@ -145,6 +148,12 @@ public final class Main extends Activity implements Core.Face {
     }
 
     private boolean quiet() { return Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED; }
+    /** Ligado nos ajustes, mesmo que ainda esteja acordando. */
+    private boolean reached() {
+        String all = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return Reach.it != null || all != null && all.contains(getPackageName() + "/");
+    }
+
     private boolean limited() { return !power.isIgnoringBatteryOptimizations(getPackageName()); }
     private static boolean samsung() { return Build.MANUFACTURER.equalsIgnoreCase("samsung"); }
     private boolean maker() { return !store.getBoolean("fabricante", false) && (samsung() || Build.MANUFACTURER.equalsIgnoreCase("xiaomi")); }
@@ -154,7 +163,7 @@ public final class Main extends Activity implements Core.Face {
         if (quiet() && first("notificação")) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
         else if (limited() && first("bateria")) battery();
         else if (maker() && first("lista")) explain(samsung() ? "Falta um passo no Samsung" : "Falta um passo no Xiaomi", makerHelp(), this::makerList);
-        else if (Reach.it == null && first("fora")) explain("Usar fora do aplicativo", REACH, this::reach);
+        else if (!reached() && first("fora")) explain("Usar fora do aplicativo", REACH, this::reach);
     }
 
     private boolean first(String what) {
@@ -165,7 +174,7 @@ public final class Main extends Activity implements Core.Face {
 
     private void explain(String title, String text, Runnable go) {
         talk = new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("Abrir", (d, w) -> go.run()).setNegativeButton("Agora não", null).create();
-        talk.setOnDismissListener(d -> { talk = null; if (front) drawing.postDelayed(() -> { if (front && talk == null) ask(); }, 400); });
+        talk.setOnDismissListener(d -> { talk = null; if (front) getWindow().getDecorView().postDelayed(() -> { if (front && talk == null) ask(); }, 400); });
         talk.show();
     }
 
@@ -196,6 +205,11 @@ public final class Main extends Activity implements Core.Face {
     // ---- tela
 
     @Override public void show() {
+        if (touch != null) {
+            say(touch.state, !link.on ? "Procurando " + link.pc : link.deaf ? link.pc + " não respondeu ao mouse. Atualize o MT Launcher nele." : link.pc, !link.on || link.deaf ? WARN : OK);
+            lamp();
+            return;
+        }
         InputDevice d = core.now();
         say(padName, d == null ? "Nenhum controle" : d.getName(), d == null ? ICE : OK);
         say(padHelp, d == null ? "Ligue o controle neste celular, por Bluetooth ou cabo." : "Aperte os botões: o desenho acompanha.", FOG);
@@ -206,6 +220,7 @@ public final class Main extends Activity implements Core.Face {
         say(pcHelp, link.on ? link.noDriver ? "Conectado, mas falta o driver do controle virtual no PC. Instale o MT Launcher de novo nele." : Reach.it == null ? "Conectado. Deixe esta tela aberta enquanto joga." : "Conectado. Pode usar outros aplicativos: o controle continua."
             : type ? "No PC, abra o MT Launcher, entre em Ajustes > Controle e escolha Mostrar o código. O celular e o PC precisam estar na mesma rede."
             : "Abra o MT Launcher no PC. O celular e o PC precisam estar na mesma rede.", link.on && link.noDriver ? WARN : FOG);
+        hands.setVisibility(link.on ? View.VISIBLE : View.GONE);
         say(note, link.note, WARN);
         note.setVisibility(link.note.isEmpty() ? View.GONE : View.VISIBLE);
         typing.setVisibility(type ? View.VISIBLE : View.GONE);
@@ -219,7 +234,7 @@ public final class Main extends Activity implements Core.Face {
         if (quiet()) missing("A notificação fixa está desligada. É por ela que você vê se o controle está ligado ao PC.", "Permitir a notificação", () -> go(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
         if (limited()) missing("Para poupar bateria, o Android pode fechar o aplicativo no meio do jogo.", "Tirar o limite de bateria", this::battery);
         if (maker()) missing(makerHelp(), samsung() ? "Abrir a lista do Samsung" : "Abrir o início automático", this::makerList);
-        if (Reach.it == null) missing(REACH, "Usar fora do aplicativo", this::reach);
+        if (!reached()) missing(REACH, "Usar fora do aplicativo", this::reach);
         else if (Build.VERSION.SDK_INT < 34) missing("Neste Android, fora do aplicativo só os botões funcionam. Os analógicos exigem o Android 14.", null, null);
         lamp();
         drawing.invalidate();
@@ -249,8 +264,25 @@ public final class Main extends Activity implements Core.Face {
         link.pair(typed);
     }
 
+    void touch(boolean open) {
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
+        setRequestedOrientation(open ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); // deitado, o teclado cobriria o touchpad
+        touch = open ? new Touch(this, link) : null;
+        if (!open) { build(); return; }
+        touch.setBackgroundColor(ABYSS);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(ABYSS);
+        inset(root);
+        root.addView(touch);
+        setContentView(root);
+        show();
+    }
+
+    @Override public void onBackPressed() { if (touch != null) touch(false); else super.onBackPressed(); }
+
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        if (touch != null) return;
         String typed = code.getText().toString();
         build();
         code.setText(typed);
@@ -261,13 +293,7 @@ public final class Main extends Activity implements Core.Face {
         LinearLayout root = new LinearLayout(this), panel = column();
         root.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         root.setBackgroundColor(ABYSS);
-        root.setOnApplyWindowInsetsListener((v, in) -> {
-            if (Build.VERSION.SDK_INT >= 30) {
-                Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(i.left, i.top, i.right, i.bottom);
-            } else v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
-            return in;
-        });
+        inset(root);
 
         SpannableString mark = new SpannableString("MT LAUNCHER");
         mark.setSpan(new ForegroundColorSpan(HOT), 1, 2, 0);
@@ -299,6 +325,9 @@ public final class Main extends Activity implements Core.Face {
         note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         panel.addView(pcName, gap(18));
         panel.addView(pcHelp, gap(2));
+        hands = button("Mouse e teclado", LIFT, ICE);
+        hands.setOnClickListener(v -> touch(true));
+        panel.addView(hands, gap(12));
         panel.addView(note, gap(10));
 
         typing = column();
@@ -343,13 +372,23 @@ public final class Main extends Activity implements Core.Face {
         show();
     }
 
+    private static void inset(View root) {
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+            } else v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
+            return in;
+        });
+    }
+
     private LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
     }
 
-    private TextView text(int size, int color, boolean title) {
+    TextView text(int size, int color, boolean title) {
         TextView t = new TextView(this);
         t.setTextSize(size);
         t.setTextColor(color);
@@ -357,7 +396,7 @@ public final class Main extends Activity implements Core.Face {
         return t;
     }
 
-    private Button button(String s, int back, int ink) {
+    Button button(String s, int back, int ink) {
         Button b = new Button(this);
         b.setText(s);
         b.setAllCaps(false);
@@ -379,10 +418,10 @@ public final class Main extends Activity implements Core.Face {
         return p;
     }
 
-    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     /** A placa inclinada dos botões do launcher. */
-    private final class Slab extends Drawable {
+    final class Slab extends Drawable {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path shape = new Path();
         private final boolean lined;
@@ -397,7 +436,7 @@ public final class Main extends Activity implements Core.Face {
 
         @Override public void draw(Canvas c) {
             android.graphics.Rect r = getBounds();
-            float lean = r.height() * .158f, in = dp(1);
+            float lean = Math.min(r.height() * .158f, dp(9)), in = dp(1);
             shape.rewind();
             shape.moveTo(r.left + lean, r.top + in); shape.lineTo(r.right - in, r.top + in); shape.lineTo(r.right - lean, r.bottom - in); shape.lineTo(r.left + in, r.bottom - in); shape.close();
             c.drawPath(shape, fill);
