@@ -21,6 +21,19 @@ class Art(string dir)
             : null;
     }
 
+    /// Capa oficial de um jogo da Steam que não está na lista, para enfeitar a tela de quem ainda não tem jogos.
+    public async Task<string?> Poster(int app)
+    {
+        var file = $"steam-{app}.jpg";
+        try
+        {
+            if (!File.Exists(Path.Combine(dir, file)))
+                await File.WriteAllBytesAsync(Path.Combine(dir, file), await Http.GetByteArrayAsync($"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app}/library_600x900.jpg"));
+            return $"https://art.example/{file}";
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { return null; } // sem internet, fica só o fundo
+    }
+
     /// Apaga as artes do jogo. A próxima consulta busca de novo, com o nome atual.
     public void Forget(string game)
     {

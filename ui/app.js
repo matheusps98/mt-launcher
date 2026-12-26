@@ -275,7 +275,26 @@ function painted(g) {
   }
   return from;
 }
+// Sem jogos na lista, capas conhecidas flutuam no fundo. Cada uma aparece quando termina de chegar.
+const POSTERS = [292030, 1551360, 2358720, 208650, 1174180, 1245620, 1593500, 3240220, 1091500]; // das mais distantes às mais próximas
+function drawFloat(on) {
+  const f = $('#float');
+  f.hidden = !on;
+  if (!on || f.children.length) return;
+  for (const app of POSTERS) {
+    const i = f.appendChild(new Image());
+    i.onload = () => i.className = 'in';
+    call('poster', { app }).then(src => { if (src) i.src = src; });
+  }
+}
+addEventListener('pointermove', e => {
+  const f = $('#float');
+  if (f.hidden) return;
+  f.style.setProperty('--mx', (.5 - e.clientX / innerWidth).toFixed(3));
+  f.style.setProperty('--my', (.5 - e.clientY / innerHeight).toFixed(3));
+}, { passive: true });
 function drawArt(g, mine) {
+  drawFloat(!g);
   const h = g && (still === g.id ? hero(g) : art[g.id]?.hero), hot = $('#hot');
   $('#art').style.setProperty('--p', mine ? 34 + painted(g) * 78 : 115);
   if (mine && h) $('#cold').src = h;

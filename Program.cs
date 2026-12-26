@@ -372,6 +372,7 @@ class Main : Form
             case "cache": Library.SetCacheUnlimited(a.GetProperty("on").GetBoolean()); break;
             case "matches": return lib.History.Of(Str("game"));
             case "icon": return await Task.Run(() => lib.IconOf(G()));
+            case "poster": return await lib.Art.Poster(a.GetProperty("app").GetInt32());
             case "art": return await lib.Art.Get(G(), Str("kind"));
             case "toSsd": return await Run("copy", G(), ct => lib.CopyToSsd(G(), Copying, ct));
             case "dropSsd": return await Run("copy", G(), ct => lib.DropSsd(G(), Copying, ct));

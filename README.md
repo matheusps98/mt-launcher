@@ -206,7 +206,7 @@ Das próximas vezes, basta abrir os dois: o celular volta sozinho, sem código.
 - O controle das ventoinhas usa a interface da própria Dell. Em outras marcas, o resto do modo ultra funciona e as ventoinhas ficam por conta do notebook.
 - DLSS 5 é experimental. Fora das RTX 50, só age se o jogo tiver um mod de DLSS 5 instalado, e o FPS cai bastante.
 - O jogo é aberto direto pelo `.exe`. Jogos online com anti-cheat podem exigir o programa próprio.
-- Capas e fundos vêm da Steam, procurados pelo nome do jogo. Ao abrir, o launcher pergunta ao GitHub se há versão nova. Ele não envia mais nada pela internet, e o histórico das partidas fica só no seu PC.
+- Capas e fundos vêm da Steam, procurados pelo nome do jogo. Sem nenhum jogo na lista, as capas que enfeitam a tela também vêm de lá. Ao abrir, o launcher pergunta ao GitHub se há versão nova. Ele não envia mais nada pela internet, e o histórico das partidas fica só no seu PC.
 - Quando há versão nova, um botão aparece no topo. O instalador baixado é comparado com o código de conferência que o GitHub publica antes de abrir, e o Windows pede permissão de administrador. A cópia portátil só abre a página do download.
 - Sua lista e seus perfis ficam em `%LOCALAPPDATA%\MT Launcher` e continuam lá se você desinstalar.
 
