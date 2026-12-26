@@ -8,7 +8,7 @@ using Hit = System.Text.RegularExpressions.Match;
 record Cut(string Id, int Cost, string Name, string Help);
 
 /// Como o arquivo de ajustes é escrito. No Unreal 4 e 5 o ajuste não vem no arquivo: é acrescentado.
-enum Layout { Ini, Unreal, Cities }
+enum Layout { Ini, Unreal, Cities, Cyberpunk }
 
 /// Onde o jogo guarda a qualidade.
 record Spot(string File, string Section, Layout Form = Layout.Ini);
@@ -120,6 +120,21 @@ static class Analysis
         ["res"] = pc.Gen >= 20 ? "DLSSQuality=UltraPerformance FSRQuality=Off" : "DLSSQuality=Off FSRQuality=Performance",
     };
 
+    // Os cortes de imagem precisam da predefinição em Custom, senão o jogo volta à que estava escolhida.
+    static Dictionary<string, string> Cyberpunk(Pc pc) => new()
+    {
+        ["dof"] = "DepthOfField=false",
+        ["blur"] = "MotionBlur=Off",
+        ["lens"] = "FilmGrain=false ChromaticAberration=false LensFlares=false",
+        ["ao"] = "QuickPresets=Custom#0 AmbientOcclusion=Off ContactShadows=false",
+        ["ssr"] = "QuickPresets=Custom#0 ScreenSpaceReflectionsQuality=Off RayTracedReflections=false MirrorQuality=Low",
+        ["fog"] = "QuickPresets=Custom#0 VolumetricFogResolution=Low VolumetricCloudsQuality=Off",
+        ["shade"] = "QuickPresets=Custom#0 ShadowMeshQuality=Low LocalShadowsQuality=Low CascadedShadowsRange=Low CascadedShadowsResolution=Low DistantShadowsResolution=Low",
+        ["tex"] = "QuickPresets=Custom#0 TextureQuality=Low",
+        ["far"] = "QuickPresets=Custom#0 LODPreset=Low",
+        ["res"] = "QuickPresets=Custom#0 " + (pc.Gen >= 20 ? "ResolutionScaling=DLSS#1 DLSS=Performance#4" : "ResolutionScaling=FSR2#1 FSR2=Performance#3"),
+    };
+
     // trocadas no autoteste
     public static string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     public static string Docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -157,6 +172,8 @@ static class Analysis
 
         if (Path.GetFileName(exe).Equals("GoW.exe", StringComparison.OrdinalIgnoreCase))
             return Fit("Motor da Santa Monica", Tuner.For(exe)!.At(exe), GodOfWar(pc));
+        if (Path.GetFileName(exe).Equals("Cyberpunk2077.exe", StringComparison.OrdinalIgnoreCase))
+            return Fit("REDengine", Tuner.For(exe)!.At(exe), Cyberpunk(pc));
         if (Named(@"^Cities2_Data$") != null)
             return Fit("Unity", new(Path.Combine(Path.GetDirectoryName(Local)!, @"LocalLow\Colossal Order\Cities Skylines II\Settings.coc"), "", Layout.Cities), Cities);
 

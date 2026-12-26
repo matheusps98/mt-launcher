@@ -391,6 +391,24 @@ static class SelfTest
         Is(Enumerable.Range(0, 5).All(l => !Tuner.Values(Tuner.For(bat)!, new() { Goal = 60, Level = l }, dell).ContainsKey("ScreenPercentage")), "Batman: não mexe no ajuste que apaga a cena");
         Tuner.Restore(Tuner.For(bat)!.At(bat), kept, wrote);
         Is(File.ReadAllBytes(gfx).SequenceEqual(utf16.GetBytes(options)), "Batman: o segundo arquivo volta igual");
+        // Cyberpunk: cada lista guarda a escolha e a posição dela, e as duas precisam combinar
+        wrote = [];
+        Analysis.Local = Path.Combine(tmp, "usuario", "Local");
+        string cp = Path.Combine(root, "cp", "bin", "x64", "Cyberpunk2077.exe"), cpFile = Tuner.For(cp)!.At(cp).File;
+        static string Opt(string name, string value, string rest = "") => $"{{\n \"name\": \"{name}\",\n \"type\": \"x\",\n \"value\": {value}{rest}\n}}";
+        var menu = "{\n\"data\": [\n" + string.Join(",\n", Opt("QuickPresets", "\"Ray Tracing Low\"", ",\n \"index\": 6"), Opt("RayTracing", "true", ",\n \"default_value\": false"), Opt("DLSS", "\"Auto\"", ",\n \"index\": 0"),
+            Opt("TextureQuality", "\"High\"", ",\n \"index\": 2,\n \"default_index\": 2,\n \"values\": [\n \"Low\",\n \"Medium\",\n \"High\"\n ]"), Opt("Anisotropy", "16", ",\n \"index\": 3,\n \"values\": [\n 1,\n 4,\n 8,\n 16\n ]"),
+            Opt("AmbientOcclusion", "\"High\"", ",\n \"index\": 1,\n \"values\": [\n \"Low\",\n \"High\"\n ]"), Opt("Gamma", "1.0")) + "\n]\n}";
+        Directory.CreateDirectory(Path.GetDirectoryName(cpFile)!);
+        File.WriteAllText(cpFile, menu);
+        string Menu(string name) { using var d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(cpFile)); var o = d.RootElement.GetProperty("data").EnumerateArray().First(o => o.GetProperty("name").GetString() == name); return o.GetProperty("value") + (o.TryGetProperty("index", out var i) ? "#" + i : ""); }
+        Put(cp, new() { Goal = 60, Level = 0 }, dell);
+        Is(string.Join(' ', new[] { "QuickPresets", "RayTracing", "DLSS", "TextureQuality", "Anisotropy", "Gamma" }.Select(Menu)) == "Custom#0 False Performance#4 Low#0 1#0 1.0", "Cyberpunk: troca a escolha e a posição dela, sem ray tracing");
+        Is(Menu("AmbientOcclusion") == "High#1", "Cyberpunk: escolha que esta versão não tem fica como estava");
+        Put(cp, new() { Goal = 60, Level = 3 }, dell);
+        Is(Menu("DLSS") == "Quality#2" && Menu("Anisotropy") == "16#3" && Menu("TextureQuality") == "High#2", "Cyberpunk: sobe de nível a partir dos originais");
+        Tuner.Restore(Tuner.For(cp)!.At(cp), kept, wrote);
+        Is(File.ReadAllText(cpFile) == menu, "Cyberpunk: o arquivo volta igual");
         Is(Tuner.For(@"C:\x\GOW.EXE") != null && Tuner.For("outro.exe") is null, "só ajusta jogos que conhece");
 
         static Match Played(int fps, int low, int seconds = 300) => new(DateTime.Now, seconds, seconds, "x", fps, low, 0, 0, 0, 5, [20, fps, fps, null, fps, fps], []);

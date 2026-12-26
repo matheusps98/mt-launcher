@@ -26,7 +26,7 @@ static class Settings
         new("model", "DLSS", "Modelo", "O K tem ótima imagem e pesa menos nas RTX 20 e 30. O mais novo pode custar FPS nelas.",
             [new("jogo", "Do jogo"), new("k", "K", [(SrOn, 1), (SrModel, 11)]), new("novo", "Mais novo", [(SrOn, 1), (SrModel, Latest)])], 20),
 
-        new("tune", "Imagem", "Otimizar para este PC", "O launcher muda a qualidade do jogo até ele alcançar este FPS e vai acertando a cada partida. Os ajustes originais ficam guardados.",
+        new("tune", "Imagem", "Otimizar para este PC", "O launcher muda a qualidade do jogo até ele alcançar este FPS e vai acertando a cada partida. No Cyberpunk, o ray tracing fica desligado. Os ajustes originais ficam guardados.",
             [new("0", "Não mexer"), .. new[] { 30, 40, 60, 90, 120 }.Select(n => new Opt(n.ToString(), $"{n} FPS"))]),
         new("vsync", "Imagem", "V-Sync", "Desligado dá mais FPS e menos atraso, mas a imagem pode cortar.",
             [new("jogo", "Do jogo"), new("off", "Desligado", [(0x00A879CF, 0x08416747)]), new("on", "Ligado", [(0x00A879CF, 0x47814940)])]),

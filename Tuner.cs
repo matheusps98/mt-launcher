@@ -18,11 +18,11 @@ class Tune
 /// O que decide por onde começar. Vram em GB, 0 com vídeo integrado; Gen é a geração RTX.
 record Pc(double Vram, int Gen);
 
-/// Onde um jogo guarda a qualidade, a partir da pasta do .exe, e o que gravar: (nível, nível das texturas, computador, FPS desejado).
+/// Onde um jogo guarda a qualidade, a partir da pasta do .exe (no Cyberpunk, da pasta do usuário), e o que gravar: (nível, nível das texturas, computador, FPS desejado).
 /// Scales: o próprio jogo sabe desenhar a cena em resolução menor. Sem isso, o nível Mínimo baixa a resolução da tela.
-record Recipe(string File, string Section, Func<int, int, Pc, int, string> Values, bool Scales = true)
+record Recipe(string File, string Section, Func<int, int, Pc, int, string> Values, bool Scales = true, Layout Form = Layout.Ini)
 {
-    public Spot At(string exe) => new(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe)!, File)), Section);
+    public Spot At(string exe) => new(Path.GetFullPath(Path.Combine(Form == Layout.Cyberpunk ? Analysis.Local : Path.GetDirectoryName(exe)!, File)), Section, Form);
 }
 
 /// Ajusta a qualidade do próprio jogo a este computador. Só muda os ajustes que o menu do jogo também muda.
@@ -47,6 +47,18 @@ static class Tuner
             return $"TextureResolution={step[tex]} ShadowQuality={step[l]} LevelOfDetail={step[l]} Antialiasing={(l > 0 ? 1 : 0)} MotionBlur={l > 0}"
                 + $" bEnableRainFX={l > 3} bEnableVolumetricLighting={l > 3} bEnableInteractiveSmoke=False bEnableInteractivePaperDebris=False MaxFPS={goal}.000000";
         }, Scales: false),
+        // Ray tracing desligado em todos os níveis: é o que mais pesa, e o DLSS sozinho não compensa numa placa de notebook.
+        // Depois do # vai a posição da escolha, nas listas que o arquivo não traz.
+        ["Cyberpunk2077.exe"] = new(@"CD Projekt Red\Cyberpunk 2077\UserSettings.json", "", (l, tex, pc, _) =>
+        {
+            string[] three = ["Low", "Low", "Medium", "High", "High"], off = ["Off", "Low", "Medium", "High", "High"], four = ["Low", "Low", "Medium", "High", "Ultra"];
+            string low = three[l], scale = l == 0 ? "Performance" : l < 3 ? "Balanced" : "Quality";
+            return $"QuickPresets=Custom#0 RayTracing=false RayTracedPathTracing=false TextureQuality={three[tex]} ShadowMeshQuality={low} CascadedShadowsRange={low} CascadedShadowsResolution={low} LocalShadowsQuality={off[l]}"
+                + $" DistantShadowsResolution={(l > 2 ? "High" : "Low")} VolumetricFogResolution={four[l]} VolumetricCloudsQuality={(l < 2 ? "Off" : four[l])} MaxDynamicDecals={four[l]} ScreenSpaceReflectionsQuality={(l == 0 ? "Off" : four[l])}"
+                + $" SubsurfaceScatteringQuality={low} AmbientOcclusion={off[l]} ColorPrecision={(l > 2 ? "High" : "Medium")} MirrorQuality={low} LODPreset={low} Anisotropy={new[] { 1, 4, 8, 16, 16 }[l]}"
+                + $" ContactShadows={(l > 0 ? "true" : "false")} FacialTangentUpdates={(l > 0 ? "true" : "false")} "
+                + (pc.Gen >= 20 ? $"ResolutionScaling=DLSS#1 DLSS={scale}#{scale switch { "Quality" => 2, "Balanced" => 3, _ => 4 }}" : $"ResolutionScaling=FSR2#1 FSR2={scale}#{scale switch { "Quality" => 1, "Balanced" => 2, _ => 3 }}");
+        }, Form: Layout.Cyberpunk),
     };
 
     public static Recipe? For(string exe) => Known.GetValueOrDefault(Path.GetFileName(exe));
@@ -164,6 +176,8 @@ static class Tuner
             var dot = key.IndexOf('.');
             return new Regex($@"(?<=""{key[(dot + 1)..]}"": )[^,\r\n]+(?=[^{{}}]*""@type"": ""Game\.Settings\.{key[..dot]}"")").Match(text);
         }
+        // o valor e, nas listas, também a posição dele, para os dois voltarem juntos
+        if (at.Form == Layout.Cyberpunk) return new Regex($@"(?<=""name"": ""{key}"",[^{{}}]*?""value"": )(""[^""]*""|[^,\s]+)(,\s*""index"": -?\d+)?").Match(text);
         var (from, to) = Bounds(text, at.Section);
         // shortcut: num arquivo do Unreal com o mesmo ajuste repetido na seção, só o primeiro muda.
         return from < 0 ? null : new Regex($@"(?<=\n{Regex.Escape(key)}[ \t]*=)[^;\r\n]*?(?=[ \t]*(;|\r|\n|$))").Match(text, from, to - from);
@@ -178,7 +192,7 @@ static class Tuner
         var line = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
         foreach (var (key, value) in values)
         {
-            if (Value(at, text, key) is { Success: true } m) text = text[..m.Index] + value + text[(m.Index + m.Length)..];
+            if (Value(at, text, key) is { Success: true } m) text = text[..m.Index] + (at.Form == Layout.Cyberpunk ? Choice(text, m, value) : value) + text[(m.Index + m.Length)..];
             else if (at.Form == Layout.Unreal)
             {
                 if (Bounds(text, at.Section).From < 0) text += (text == "" ? "" : line + line) + $"[{at.Section}]" + line;
@@ -189,9 +203,18 @@ static class Tuner
         return text;
     }
 
+    /// Cyberpunk: a escolha e a posição dela na lista precisam combinar. Uma escolha que esta versão do jogo não tem fica como estava.
+    static string Choice(string text, Hit now, string value)
+    {
+        if (!now.Groups[2].Success || value.Contains("\"index\"")) return value; // ajuste sem lista, ou o original voltando
+        var (name, spot) = value.Split('#') is [var n, var s] ? (n, int.Parse(s))
+            : (value, Regex.Match(text[(now.Index + now.Length)..], @"\A[^{}]*?""values"": \[([^\]]*)\]").Groups[1].Value.Split(',').Select(v => v.Trim().Trim('"')).ToList().IndexOf(value));
+        return spot < 0 ? now.Value : (now.Value[0] == '"' ? $"\"{name}\"" : name) + Regex.Replace(now.Groups[2].Value, @"-?\d+$", spot.ToString());
+    }
+
     static string Drop(Spot at, string text, string key)
     {
-        if (at.Form == Layout.Cities || Value(at, text, key) is not { Success: true } m) return text;
+        if (at.Form is Layout.Cities or Layout.Cyberpunk || Value(at, text, key) is not { Success: true } m) return text;
         int start = text.LastIndexOf('\n', m.Index), end = text.IndexOf('\n', m.Index);
         if (text[start - 1] == '\r') start--;
         if (end > 0 && text[end - 1] == '\r') end--;

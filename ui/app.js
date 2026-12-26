@@ -309,7 +309,7 @@ const part = (...html) => `<div class="part">${html.join('')}</div>`;
 
 // o launcher está cuidando da qualidade deste jogo?
 const tuning = g => g.tunable && value(profileOf(g), 'tune') !== '0';
-const tuneNote = g => !g.tunable ? `<p class="locked">O nível automático só existe em God of War e Batman: Arkham Knight. Para ${esc(g.name)}, escolha o que tirar na análise.</p><button data-sheet="analise" class="btn">Abrir a análise</button>`
+const tuneNote = g => !g.tunable ? `<p class="locked">O nível automático só existe em God of War, Batman: Arkham Knight e Cyberpunk 2077. Para ${esc(g.name)}, escolha o que tirar na análise.</p><button data-sheet="analise" class="btn">Abrir a análise</button>`
   : !tuning(g) ? '' : `<p class="level">${g.tune?.goal === +value(profileOf(g), 'tune') ? esc(g.tune.note || `Nível ${g.tune.name}. Jogue pelo menos 2 minutos e o launcher mede se está certo.`) : 'O nível é escolhido quando você apertar Jogar.'}</p>${g.tuned ? btn('untune', 'Voltar aos ajustes originais', 'btn quiet') : ''}`;
 function settingsSheet(group, g) {
   const p = profileOf(g);
