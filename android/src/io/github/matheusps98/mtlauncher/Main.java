@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -148,6 +149,11 @@ public final class Main extends Activity implements Core.Face {
     }
 
     private boolean quiet() { return Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED; }
+    /** O APK comum vai sem o serviço: com ele, o Play Protect barra o que vem do navegador. */
+    private boolean reaches() {
+        try { getPackageManager().getServiceInfo(new ComponentName(this, Reach.class), 0); return true; } catch (PackageManager.NameNotFoundException e) { return false; }
+    }
+
     /** Ligado nos ajustes, mesmo que ainda esteja acordando. */
     private boolean reached() {
         String all = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -163,7 +169,7 @@ public final class Main extends Activity implements Core.Face {
         if (quiet() && first("notificação")) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
         else if (limited() && first("bateria")) battery();
         else if (maker() && first("lista")) explain(samsung() ? "Falta um passo no Samsung" : "Falta um passo no Xiaomi", makerHelp(), this::makerList);
-        else if (!reached() && first("fora")) explain("Usar fora do aplicativo", REACH, this::reach);
+        else if (reaches() && !reached() && first("fora")) explain("Usar fora do aplicativo", REACH, this::reach);
     }
 
     private boolean first(String what) {
@@ -234,8 +240,8 @@ public final class Main extends Activity implements Core.Face {
         if (quiet()) missing("A notificação fixa está desligada. É por ela que você vê se o controle está ligado ao PC.", "Permitir a notificação", () -> go(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
         if (limited()) missing("Para poupar bateria, o Android pode fechar o aplicativo no meio do jogo.", "Tirar o limite de bateria", this::battery);
         if (maker()) missing(makerHelp(), samsung() ? "Abrir a lista do Samsung" : "Abrir o início automático", this::makerList);
-        if (!reached()) missing(REACH, "Usar fora do aplicativo", this::reach);
-        else if (Build.VERSION.SDK_INT < 34) missing("Neste Android, fora do aplicativo só os botões funcionam. Os analógicos exigem o Android 14.", null, null);
+        if (reaches() && !reached()) missing(REACH, "Usar fora do aplicativo", this::reach);
+        else if (reaches() && Build.VERSION.SDK_INT < 34) missing("Neste Android, fora do aplicativo só os botões funcionam. Os analógicos exigem o Android 14.", null, null);
         lamp();
         drawing.invalidate();
     }

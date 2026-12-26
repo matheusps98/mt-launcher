@@ -1,4 +1,6 @@
-﻿# Gera dist\MT-Launcher.apk só com o SDK do Android e o JDK, sem Gradle nem bibliotecas.
+﻿# Gera os APKs só com o SDK do Android e o JDK, sem Gradle nem bibliotecas.
+# MT-Launcher.apk vai sem o serviço de acessibilidade, porque o Play Protect barra quem o traz e vem do navegador.
+# MT-Launcher-completo.apk tem o serviço, que recebe o controle fora do aplicativo: instale pelo cabo, com adb.
 # A chave de assinatura fica fora do repositório: sem a mesma chave, o Android não atualiza o aplicativo já instalado.
 param([string]$Keys = "$HOME\.mt-launcher")
 $ErrorActionPreference = 'Stop'
@@ -17,13 +19,17 @@ New-Item -ItemType Directory -Force "$work\classes", "$root\dist" | Out-Null
 function Must { if ($LASTEXITCODE) { throw "parou com $LASTEXITCODE" } }
 
 & "$tools\aapt2.exe" compile --dir "$PSScriptRoot\res" -o "$work\res.zip"; Must
-& "$tools\aapt2.exe" link -o "$work\base.apk" -I $jar --manifest "$PSScriptRoot\AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 36 --version-code $code --version-name $version --java "$work\r" "$work\res.zip"; Must
+function Link($manifest, $name) { & "$tools\aapt2.exe" link -o "$work\$name" -I $jar --manifest $manifest --min-sdk-version 26 --target-sdk-version 36 --version-code $code --version-name $version --java "$work\r" "$work\res.zip"; Must }
+$full = [IO.File]::ReadAllText("$PSScriptRoot\AndroidManifest.xml")
+$plain = [regex]::Replace($full, '(?s)\s*<service android:name="\.Reach".*?</service>', '')
+if ($plain -eq $full) { throw 'o serviço Reach não está no manifesto' }
+[IO.File]::WriteAllText("$work\AndroidManifest.xml", $plain)
+Link "$work\AndroidManifest.xml" 'MT-Launcher.apk'
+Link "$PSScriptRoot\AndroidManifest.xml" 'MT-Launcher-completo.apk'
 $sources = (Get-ChildItem "$PSScriptRoot\src", "$work\r" -Recurse -Filter *.java).FullName
 & "$java\javac.exe" -nowarn -Xlint:-options -encoding UTF-8 --release 11 -classpath $jar -d "$work\classes" $sources; Must
 & "$java\jar.exe" cf "$work\classes.jar" -C "$work\classes" .; Must
 & "$java\java.exe" -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib $jar --output $work "$work\classes.jar"; Must
-& "$java\jar.exe" uf "$work\base.apk" -C $work classes.dex; Must
-& "$tools\zipalign.exe" -f 4 "$work\base.apk" "$work\alinhado.apk"; Must
 
 if (-not (Test-Path "$Keys\chave.p12")) {
   New-Item -ItemType Directory -Force $Keys | Out-Null
@@ -33,6 +39,10 @@ if (-not (Test-Path "$Keys\chave.p12")) {
   & "$java\keytool.exe" -genkeypair -keystore "$Keys\chave.p12" -storetype PKCS12 -storepass:file "$Keys\senha.txt" -alias mt -keyalg RSA -keysize 3072 -validity 20000 -dname 'CN=MT Launcher'; Must
   "Chave nova em $Keys. Guarde uma cópia: sem ela, as próximas versões não atualizam esta."
 }
-& "$java\java.exe" -jar "$tools\lib\apksigner.jar" sign --ks "$Keys\chave.p12" --ks-pass "file:$Keys\senha.txt" --out "$root\dist\MT-Launcher.apk" "$work\alinhado.apk"; Must
-& "$java\java.exe" -jar "$tools\lib\apksigner.jar" verify --min-sdk-version 26 "$root\dist\MT-Launcher.apk"; Must
-"$version ($code): $([math]::Round((Get-Item "$root\dist\MT-Launcher.apk").Length / 1KB)) KB"
+foreach ($name in 'MT-Launcher.apk', 'MT-Launcher-completo.apk') {
+  & "$java\jar.exe" uf "$work\$name" -C $work classes.dex; Must
+  & "$tools\zipalign.exe" -f 4 "$work\$name" "$work\alinhado.apk"; Must
+  & "$java\java.exe" -jar "$tools\lib\apksigner.jar" sign --ks "$Keys\chave.p12" --ks-pass "file:$Keys\senha.txt" --out "$root\dist\$name" "$work\alinhado.apk"; Must
+  & "$java\java.exe" -jar "$tools\lib\apksigner.jar" verify --min-sdk-version 26 "$root\dist\$name"; Must
+  "$name $version ($code): $([math]::Round((Get-Item "$root\dist\$name").Length / 1KB)) KB"
+}
