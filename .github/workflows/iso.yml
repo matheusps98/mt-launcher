@@ -22,7 +22,7 @@ jobs:
           IMAGEM: ghcr.io/${{ github.repository_owner }}/mt-os:latest
         run: |
           set -euo pipefail
-          printf 'FROM %s\nRUN sed -i "s/^ID=.*/ID=fedora/" /usr/lib/os-release && grep -qx ID=fedora /usr/lib/os-release && grep -q "MT OS" /usr/lib/os-release\n' "$IMAGEM" | sudo podman build --pull=always -t localhost/mt-os:iso -
+          printf 'FROM %s\nRUN sed -i "s/^ID=.*/ID=fedora/" /usr/lib/os-release && grep -qx ID=fedora /usr/lib/os-release && grep -q "MT OS" /usr/lib/os-release\nRUN command -v mokutil && mkdir -p /usr/share/mt-os && curl -fsSL -o /usr/share/mt-os/secure-boot.der https://github.com/ublue-os/akmods/raw/main/certs/public_key.der && openssl x509 -inform der -in /usr/share/mt-os/secure-boot.der -noout -subject\n' "$IMAGEM" | sudo podman build --pull=always -t localhost/mt-os:iso -
           mkdir -p saida
           # O Ubuntu do GitHub restringe o bwrap, que o osbuild usa para montar a ISO. Vale só nesta máquina descartável.
           sudo aa-status 2>/dev/null | grep -i bwrap || echo 'sem regra do bwrap'

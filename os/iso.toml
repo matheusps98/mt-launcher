@@ -6,6 +6,11 @@ keyboard --vckeymap=br-abnt2 --xlayouts=br
 timezone America/Sao_Paulo --utc
 %post
 bootc switch --mutate-in-place --transport registry ghcr.io/matheusps98/mt-os:latest
+# Secure Boot: pede para registrar a chave do Bazzite, como o instalador dele. A tela azul aparece ao reiniciar; a senha é universalblue.
+if [ -d /sys/firmware/efi ]; then
+  mokutil --timeout -1 || :
+  (echo universalblue; echo universalblue) | mokutil --import /usr/share/mt-os/secure-boot.der || :
+fi
 %end
 """
 
