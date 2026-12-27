@@ -15,25 +15,31 @@ jobs:
         with:
           remove-codeql: true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # A ferramenta procura a lista de pacotes pelo nome do sistema, e o Bazzite não tem uma: vale a do Fedora em que ele é feito, com as assinaturas.
       - name: Compilar
-        id: iso
-        uses: osbuild/bootc-image-builder-action@8661cd3832544ad68c12dcde8681b13ab0f56a8d
-        with:
-          builder-image: quay.io/centos-bootc/bootc-image-builder:latest
-          config-file: ./os/iso.toml
-          image: ghcr.io/${{ github.repository_owner }}/mt-os:latest
-          types: anaconda-iso
-          rootfs: btrfs
-          chown: '1001:1001'
-          additional-args: --use-librepo=True
-      - name: Somar
-        run: cd '${{ steps.iso.outputs.output-directory }}' && find . -name '*.iso' -exec sh -c 'mv "$1" ./mt-os.iso' _ {} \; && sha256sum mt-os.iso | tee mt-os.iso.sha256 && ls -l mt-os.iso
+        env:
+          IMAGEM: ghcr.io/${{ github.repository_owner }}/mt-os:latest
+          LISTAS: https://raw.githubusercontent.com/osbuild/image-builder/1340f8332f1f18187445bb26bc7b66ff22b9d551/data/repositories
+        run: |
+          set -euo pipefail
+          sudo podman pull -q "$IMAGEM"
+          read -r id versao < <(sudo podman run --rm --entrypoint /bin/bash "$IMAGEM" -c '. /usr/lib/os-release; echo "$ID $VERSION_ID"')
+          mkdir -p listas saida
+          curl -fsSL -o "listas/$id-$versao.json" "$LISTAS/fedora-$versao.json"
+          sudo podman run --rm --privileged --security-opt label=type:unconfined_t \
+            -v /var/lib/containers/storage:/var/lib/containers/storage -v ./saida:/output -v ./os/iso.toml:/config.toml:ro \
+            -v ./listas:/etc/image-builder/repositories:ro \
+            quay.io/centos-bootc/bootc-image-builder:latest build --type anaconda-iso --rootfs btrfs --use-librepo=True --output /output "$IMAGEM"
+          sudo chown -R "$(id -u)" saida
+          find saida -name '*.iso' -exec mv {} mt-os.iso \;
+          sha256sum mt-os.iso | tee mt-os.iso.sha256
+          ls -l mt-os.iso
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mt-os-iso
           path: |
-            ${{ steps.iso.outputs.output-directory }}/mt-os.iso
-            ${{ steps.iso.outputs.output-directory }}/mt-os.iso.sha256
+            mt-os.iso
+            mt-os.iso.sha256
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
