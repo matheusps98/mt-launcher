@@ -24,6 +24,9 @@ jobs:
           set -euo pipefail
           printf 'FROM %s\nRUN sed -i "s/^ID=.*/ID=fedora/" /usr/lib/os-release && grep -qx ID=fedora /usr/lib/os-release && grep -q "MT OS" /usr/lib/os-release\n' "$IMAGEM" | sudo podman build --pull=always -t localhost/mt-os:iso -
           mkdir -p saida
+          # O Ubuntu do GitHub restringe o bwrap, que o osbuild usa para montar a ISO. Vale só nesta máquina descartável.
+          sudo aa-status 2>/dev/null | grep -i bwrap || echo 'sem regra do bwrap'
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict; fi
           sudo podman run --rm --privileged --security-opt label=type:unconfined_t \
             -v /var/lib/containers/storage:/var/lib/containers/storage -v ./saida:/output -v ./os/iso.toml:/config.toml:ro \
             quay.io/centos-bootc/bootc-image-builder:latest build --type anaconda-iso --rootfs btrfs --use-librepo=True --output /output localhost/mt-os:iso
@@ -31,6 +34,9 @@ jobs:
           find saida -name '*.iso' -exec mv {} mt-os.iso \;
           sha256sum mt-os.iso | tee mt-os.iso.sha256
           ls -l mt-os.iso
+      - name: Recusas do Ubuntu
+        if: failure()
+        run: sudo dmesg | grep -iE 'apparmor|denied' | tail -20; df -h /
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mt-os-iso
