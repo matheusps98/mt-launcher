@@ -56,7 +56,7 @@ static class Health
         before = now;
         var memory = await File.ReadAllTextAsync("/proc/meminfo");
         var (total, free) = (Kb(memory, "MemTotal") * 1024, Kb(memory, "MemAvailable") * 1024);
-        var disk = new DriveInfo(Games.Data);
+        var disk = new DriveInfo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         return new { cpu = all > 0 ? busy * 100 / all : 0, heat = Heat(), memory = new { used = total - free, total }, disk = new { used = disk.TotalSize - disk.AvailableFreeSpace, total = disk.TotalSize } };
     }
 }
