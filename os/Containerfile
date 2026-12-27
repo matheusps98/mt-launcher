@@ -1,0 +1,30 @@
+# O MT OS: Bazzite no modo console, com o MT Launcher no lugar da Steam. Feito para vídeo Intel e AMD.
+# Compilar na raiz do repositório: podman build -f os/Containerfile .
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS launcher
+COPY Art.cs Cloud.cs Phone.cs PhoneTest.cs Saves.cs /src/
+COPY linux /src/linux
+COPY ui /src/ui
+RUN dotnet publish /src/linux/MTLauncher.Linux.csproj -c Release -r linux-x64 --self-contained -o /out && /out/mtlauncher --selftest
+
+FROM ghcr.io/ublue-os/bazzite-deck:stable
+COPY --from=launcher /out /usr/lib/mtlauncher
+COPY os/files /
+# O Bazzite entra sozinho na sessão da Steam: aqui, na do launcher, inclusive em quem já tinha o Bazzite instalado.
+# As conferências param a compilação se uma versão nova do Bazzite mudar algum destes lugares.
+RUN set -eux; \
+    dnf5 -y install chromium pulseaudio-utils; \
+    for x in umu-run gamescope nmcli bluetoothctl pactl udisksctl steamosctl chromium-browser; do command -v "$x"; done; \
+    test -f /usr/share/gamescope-session-plus/gamescope-session-plus; \
+    : o celular: criar o controle virtual e receber a resposta dele pela rede; \
+    grep -rqs 'uinput.*uaccess' /usr/lib/udev/rules.d /etc/udev/rules.d; \
+    grep -q '^DefaultZone=FedoraWorkstation' /etc/firewalld/firewalld.conf; \
+    grep -q gamescope-session-ogui-steam.desktop /usr/libexec/bazzite-autologin; \
+    sed -i -e 's/gamescope-session-ogui-steam.desktop/gamescope-session-mtlauncher.desktop/' \
+        -e '0,/^mkdir -p \/etc\/sddm.conf.d$/s//&\ngrep -qs gamescope-session-ogui-steam.desktop "${HOLO_CONF}" \&\& rm -f "${HOLO_CONF}"/' /usr/libexec/bazzite-autologin; \
+    grep -q 'rm -f "${HOLO_CONF}"' /usr/libexec/bazzite-autologin; bash -n /usr/libexec/bazzite-autologin; \
+    sed -i 's/gamescope-session-ogui-steam.desktop/gamescope-session-mtlauncher.desktop/' /usr/lib/sddm/sddm.conf.d/holo.conf; \
+    systemctl --global disable gamemode-news-hook.service; \
+    : o nome que aparece no menu ao ligar; \
+    sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="MT OS"/' /usr/lib/os-release; grep -q '^PRETTY_NAME="MT OS"$' /usr/lib/os-release; \
+    dnf5 clean all; rm -rf /var/cache/* /var/log/* /var/lib/dnf; \
+    bootc container lint

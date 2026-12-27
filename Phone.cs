@@ -104,7 +104,7 @@ sealed class Phone : IDisposable
 
     void Run()
     {
-        socket.IOControl(unchecked((int)0x9800000C), [0, 0, 0, 0], null); // sem isto, um celular desligado derruba a escuta
+        if (OperatingSystem.IsWindows()) socket.IOControl(unchecked((int)0x9800000C), [0, 0, 0, 0], null); // sem isto, um celular desligado derruba a escuta
         var box = new byte[65536]; // um pacote maior que o espaço daria erro
         long hello = 0;
         while (!stop)

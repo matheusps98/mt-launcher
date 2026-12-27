@@ -20,5 +20,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     <Content Include="ui\**" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="linux\**" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,12 @@
+#!/bin/bash
+# A sessão do MT OS: o gamescope mostra a janela mais nova, seja o jogo ou o launcher.
+# Sem --steam: com ele, só aparece o que a Steam manda. -F fsr amplia com nitidez o jogo que roda em resolução menor.
+GAMESCOPECMD="/usr/bin/gamescope --prefer-output *,eDP-1 --xwayland-count 1 --hide-cursor-delay 3000 -F fsr"
+# Teclado brasileiro (ABNT2). O texto digitado no celular também depende dele.
+export XKB_DEFAULT_LAYOUT=br
+CLIENTCMD="/usr/lib/mtlauncher/mtlauncher"
+
+# Cinco quedas seguidas: abre a área de trabalho em vez de insistir numa tela preta.
+function short_session_recover {
+	steamosctl switch-to-desktop-mode
+}

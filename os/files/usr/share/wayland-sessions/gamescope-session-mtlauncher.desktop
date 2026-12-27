@@ -1,0 +1,7 @@
+[Desktop Entry]
+Encoding=UTF-8
+Name=MT OS
+Comment=O MT OS em tela cheia
+Exec=gamescope-session-plus mtlauncher
+Type=Application
+DesktopNames=gamescope

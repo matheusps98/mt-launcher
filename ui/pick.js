@@ -1,12 +1,13 @@
 'use strict';
 // Para quem está só com o controle: escrever e escolher pastas sem o teclado e sem a janela do Windows.
 const byPad = () => document.body.matches('.pad:not(.mouse)');
+const ownPicker = () => S.os || byPad(); // no sistema próprio não há outra janela para escolher pastas
 const LETTERS = [['1234567890', 'qwertyuiop', 'asdfghjklç', 'zxcvbnm-._'], ['áàâãéêíóôõ', 'ú/\\:;=,"\'+', '()[]{}&@#%', '!?$*<>|~^`']];
 
 // escreve num campo de texto; o valor só vale ao apertar Pronto
 function type(input) {
   const d = $('#pick'), { id, maxLength } = input;
-  let text = input.value, big = !text && id !== 'args', page = 0;
+  let text = input.value, big = !text && !['args', 'wifiPass'].includes(id), page = 0;
   const show = () => {
     d.querySelector('output').textContent = text;
     for (const b of d.querySelectorAll('[data-k]')) b.textContent = big ? b.dataset.k.toUpperCase() : b.dataset.k;
@@ -71,6 +72,6 @@ function folder(title, from, exe) {
 
 // pede ao programa algo que precisa de uma pasta: com mouse, quem pergunta é a janela do Windows
 async function withFolder(m, a, title, from = '', exe = false) {
-  if (byPad() && !(a.path = await folder(title, from, exe))) return;
+  if (ownPicker() && !(a.path = await folder(title, from, exe))) return;
   return act(m, a);
 }

@@ -15,6 +15,20 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
     static readonly EnumerationOptions Every = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
 
     static string Folder(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
+#if LINUX
+    static string Store(Game g) => Path.Combine(Games.Data, "saves", g.Id);
+
+    /// No Linux, as pastas do usuário que o jogo vê ficam dentro do Windows que o Proton criou para ele.
+    public static Saves Of(Game g, string root)
+    {
+        var user = Path.Combine(Games.Prefix(g), "drive_c", "users", "steamuser");
+        return new(Store(g), root, Path.Combine(root, g.Exe), [g.Name, new DirectoryInfo(g.Root).Name, Regex.Replace(Path.GetFileNameWithoutExtension(g.Exe), "-Win64-Shipping$", "")],
+        [
+            ("Documentos", Path.Combine(user, "Documents")), ("Documentos públicos", Path.Combine(user, "..", "Public", "Documents")), ("Jogos salvos", Path.Combine(user, "Saved Games")),
+            ("LocalLow", Path.Combine(user, "AppData", "LocalLow")), ("Local", Path.Combine(user, "AppData", "Local")), ("Roaming", Path.Combine(user, "AppData", "Roaming")),
+        ]);
+    }
+#else
     static readonly (string, string)[] Mine =
     [
         ("Documentos", Folder(Environment.SpecialFolder.MyDocuments)), ("Documentos públicos", Folder(Environment.SpecialFolder.CommonDocuments)),
@@ -25,6 +39,7 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
 
     public static Saves Of(Game g, string root) => new(Store(g), root, Path.Combine(root, g.Exe),
         [g.Name, new DirectoryInfo(g.Root).Name, Regex.Replace(Path.GetFileNameWithoutExtension(g.Exe), "-Win64-Shipping$", "")], Mine, g.Ssd == "pronta" && g.SsdPart > 0);
+#endif
 
     static string Plain(string name) => Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]", "");
 
@@ -36,7 +51,7 @@ class Saves(string store, string root, string exe, string[] names, (string Name,
         foreach (var (name, home) in homes.Where(h => Directory.Exists(h.Path)))
             // o jogo cria a pasta dele direto na do usuário ou dentro da pasta da produtora
             foreach (var dir in new DirectoryInfo(home).EnumerateDirectories("*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1 })
-                .Where(d => wanted.Contains(Plain(d.Name)) && !Path.GetRelativePath(home, d.FullName).StartsWith(@"Temp\", StringComparison.OrdinalIgnoreCase)))
+                .Where(d => wanted.Contains(Plain(d.Name)) && !Path.GetRelativePath(home, d.FullName).StartsWith("Temp" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
                 foreach (var f in dir.EnumerateFiles("*", Every))
                     if (name == "Jogos salvos" || Like.IsMatch(Path.GetRelativePath(home, f.FullName))) found[$"{name}/{Path.GetRelativePath(home, f.FullName).Replace('\\', '/')}"] = f;
         if (!File.Exists(exe)) return found;
