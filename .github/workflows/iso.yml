@@ -15,21 +15,18 @@ jobs:
         with:
           remove-codeql: true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # A ferramenta procura a lista de pacotes pelo nome do sistema, e o Bazzite não tem uma: vale a do Fedora em que ele é feito, com as assinaturas.
+      # A ferramenta escolhe a lista de pacotes, com as assinaturas, pelo ID do sistema, e só conhece "fedora", não "bazzite".
+      # A ISO leva uma cópia com esse ID; a primeira atualização volta para a imagem publicada (veja o bootc switch no iso.toml).
       - name: Compilar
         env:
           IMAGEM: ghcr.io/${{ github.repository_owner }}/mt-os:latest
-          LISTAS: https://raw.githubusercontent.com/osbuild/image-builder/1340f8332f1f18187445bb26bc7b66ff22b9d551/data/repositories
         run: |
           set -euo pipefail
-          sudo podman pull -q "$IMAGEM"
-          read -r id versao < <(sudo podman run --rm --entrypoint /bin/bash "$IMAGEM" -c '. /usr/lib/os-release; echo "$ID $VERSION_ID"')
-          mkdir -p listas saida
-          curl -fsSL -o "listas/$id-$versao.json" "$LISTAS/fedora-$versao.json"
+          printf 'FROM %s\nRUN sed -i "s/^ID=.*/ID=fedora/" /usr/lib/os-release && grep -qx ID=fedora /usr/lib/os-release && grep -q "MT OS" /usr/lib/os-release\n' "$IMAGEM" | sudo podman build --pull=always -t localhost/mt-os:iso -
+          mkdir -p saida
           sudo podman run --rm --privileged --security-opt label=type:unconfined_t \
             -v /var/lib/containers/storage:/var/lib/containers/storage -v ./saida:/output -v ./os/iso.toml:/config.toml:ro \
-            -v ./listas:/etc/image-builder/repositories:ro \
-            quay.io/centos-bootc/bootc-image-builder:latest build --type anaconda-iso --rootfs btrfs --use-librepo=True --output /output "$IMAGEM"
+            quay.io/centos-bootc/bootc-image-builder:latest build --type anaconda-iso --rootfs btrfs --use-librepo=True --output /output localhost/mt-os:iso
           sudo chown -R "$(id -u)" saida
           find saida -name '*.iso' -exec mv {} mt-os.iso \;
           sha256sum mt-os.iso | tee mt-os.iso.sha256
